@@ -769,6 +769,129 @@ function buildBuildingsMeshes(
     }
   }
 
+  // FIX-RENDERS: hero/procedural renders sit ON TOP of their lots, so nothing
+  // may render underneath them. (1) Calzada de los Arcos corridor stores
+  // (living.ts addStore list, final positions) replace whatever footprint
+  // they cover — OSM boxes AND UrbanLab pilot footprints generated around
+  // them. (2) Casa de la Corregidora Blender hero occupies its exact OSM
+  // outer polygon (way 34855779); any footprint intersecting it is suppressed.
+  interface HeldRect {
+    cx: number; cz: number; cosR: number; sinR: number; hw: number; hd: number
+    minX: number; maxX: number; minZ: number; maxZ: number
+    corners: [number, number][]
+  }
+  const heldRects: HeldRect[] = []
+  {
+    const aqLine = data.landmarks.acueducto_line
+    const ap1 = aqLine[1]
+    const ap2 = aqLine[2]
+    const adx = ap2[0] - ap1[0]
+    const adz = ap2[1] - ap1[1]
+    const alen = Math.hypot(adx, adz)
+    const aux = adx / alen
+    const auz = adz / alen
+    const anx = -auz
+    const anz = aux
+    const rotAlongAQ = -Math.atan2(auz, aux)
+    // [along, perp, yaw(0=SE side, PI=NW side), w, d] — mirror of living.ts
+    const STORE_DEFS: [number, number, number, number, number][] = [
+      [115, 18.2, 0, 20, 8.0], [800, 18.2, 0, 22, 8.0], [255, 18.0, 0, 20, 8.0],
+      [296, 18.4, 0, 22, 8.0], [382, 18.4, 0, 22, 8.5], [442, 18.5, 0, 22, 8.0],
+      [510, 18.4, 0, 22, 9.0], [595, 18.6, 0, 26, 8.5], [690, 18.6, 0, 24, 8.0],
+      [765, 18.5, 0, 22, 8.0], [971, 18.5, 0, 18, 7.6], [995, 18.5, 0, 24, 8.0],
+      [1040, 18.2, 0, 20, 8.0], [1090, 18.5, 0, 28, 9.0],
+      [185, -18.5, Math.PI, 20, 8.5], [265, -18.5, Math.PI, 22, 8.0],
+      [340, -18.6, Math.PI, 24, 8.0], [445, -18.4, Math.PI, 22, 8.0],
+      [490, -18.6, Math.PI, 28, 8.5], [610, -18.8, Math.PI, 26, 8.5],
+      [715, -18.8, Math.PI, 24, 8.0], [785, -18.5, Math.PI, 24, 9.0],
+      [958, -18.4, Math.PI, 24, 9.5], [1020, -18.5, Math.PI, 28, 8.5],
+      [1095, -18.6, Math.PI, 26, 8.0]
+    ]
+    for (const [along, perp, yaw, w, d] of STORE_DEFS) {
+      const gx = ap1[0] + aux * along + anx * perp
+      const gz = ap1[1] + auz * along + anz * perp
+      const rot = rotAlongAQ + yaw
+      const cosR = Math.cos(rot)
+      const sinR = Math.sin(rot)
+      const cx = gx + sinR * (d / 2)
+      const cz = gz + cosR * (d / 2)
+      const corners: [number, number][] = []
+      for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
+        corners.push([cx + sx * (w / 2) * cosR + sz * (d / 2) * sinR, cz - sx * (w / 2) * sinR + sz * (d / 2) * cosR])
+      }
+      let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity
+      for (const [px, pz] of corners) {
+        if (px < minX) minX = px
+        if (px > maxX) maxX = px
+        if (pz < minZ) minZ = pz
+        if (pz > maxZ) maxZ = pz
+      }
+      heldRects.push({ cx, cz, cosR, sinR, hw: w / 2, hd: d / 2, minX, maxX, minZ, maxZ, corners })
+    }
+  }
+  const pointInHeldRect = (x: number, z: number, r: HeldRect): boolean => {
+    const dx = x - r.cx
+    const dz = z - r.cz
+    const lx = dx * r.cosR - dz * r.sinR
+    const lz = dx * r.sinR + dz * r.cosR
+    return Math.abs(lx) <= r.hw && Math.abs(lz) <= r.hd
+  }
+  const segsCross = (ax: number, az: number, bx: number, bz: number, cx: number, cz: number, dx: number, dz: number): boolean => {
+    const d1 = (dx - cx) * (az - cz) - (dz - cz) * (ax - cx)
+    const d2 = (dx - cx) * (bz - cz) - (dz - cz) * (bx - cx)
+    const d3 = (bx - ax) * (cz - az) - (bz - az) * (cx - ax)
+    const d4 = (bx - ax) * (dz - az) - (bz - az) * (dx - ax)
+    if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) return true
+    // Collinear overlap (shared boundary stretch) also counts as intersecting
+    const onSeg = (px: number, pz: number, qx: number, qz: number, rx: number, rz: number) =>
+      qx >= Math.min(px, rx) - 1e-9 && qx <= Math.max(px, rx) + 1e-9 && qz >= Math.min(pz, rz) - 1e-9 && qz <= Math.max(pz, rz) + 1e-9
+    if (Math.abs(d1) < 1e-9 && onSeg(cx, cz, ax, az, dx, dz)) return true
+    if (Math.abs(d2) < 1e-9 && onSeg(cx, cz, bx, bz, dx, dz)) return true
+    if (Math.abs(d3) < 1e-9 && onSeg(ax, az, cx, cz, bx, bz)) return true
+    if (Math.abs(d4) < 1e-9 && onSeg(ax, az, dx, dz, bx, bz)) return true
+    return false
+  }
+  const intersectsHeldRects = (pts: Vec2[], minX: number, maxX: number, minZ: number, maxZ: number): boolean => {
+    for (const r of heldRects) {
+      if (maxX < r.minX || minX > r.maxX || maxZ < r.minZ || minZ > r.maxZ) continue
+      for (const [px, pz] of pts) {
+        if (pointInHeldRect(px, pz, r)) return true
+      }
+      for (const [px, pz] of r.corners) {
+        if (pointInPolygon(px, pz, pts)) return true
+      }
+      // Edge crossings without contained vertices/corners (long thin
+      // footprints slicing a rect corner): test segment intersections.
+      for (let i = 0; i < pts.length; i++) {
+        const [ax, az] = pts[i]
+        const [bx, bz] = pts[(i + 1) % pts.length]
+        for (let j = 0; j < 4; j++) {
+          const [cx2, cz2] = r.corners[j]
+          const [dx2, dz2] = r.corners[(j + 1) % 4]
+          if (segsCross(ax, az, bx, bz, cx2, cz2, dx2, dz2)) return true
+        }
+      }
+    }
+    return false
+  }
+  // Casa de la Corregidora hero footprint (OSM way 34855779 outer, game metres)
+  const CASA_OUTER: Vec2[] = [
+    [-527.5, -94.8], [-557.7, -78.6], [-551.0, -66.2], [-560.3, -61.1],
+    [-565.4, -58.4], [-557.7, -44.1], [-554.1, -37.5], [-546.8, -41.4],
+    [-538.7, -26.3], [-517.2, -37.9], [-501.4, -46.4]
+  ]
+  const intersectsCasa = (pts: Vec2[], cx: number, cz: number, minX: number, maxX: number, minZ: number, maxZ: number): boolean => {
+    if (maxX < -565.4 || minX > -501.4 || maxZ < -94.8 || minZ > -26.3) return false
+    if (pointInPolygon(cx, cz, CASA_OUTER)) return true
+    for (const [px, pz] of pts) {
+      if (pointInPolygon(px, pz, CASA_OUTER)) return true
+    }
+    for (const [px, pz] of CASA_OUTER) {
+      if (pointInPolygon(px, pz, pts)) return true
+    }
+    return false
+  }
+
   for (let eIdx = 0; eIdx < entries.length; eIdx++) {
     const entry = entries[eIdx]
     const pts = entry.pts
@@ -807,8 +930,10 @@ function buildBuildingsMeshes(
       if (Math.hypot(cx - -476.0, cz - 605.0) < 26) continue // Real Alameda -> b[55]
       if (Math.hypot(cx - -56.0, cz - 636.0) < 26) continue // Porcelanite -> b[79]
       if (Math.hypot(cx - -516.0, cz - 522.0) < 18) continue // La Michoacana -> b[50]
-      // Templo de la Cruz Blender hero (buildLandmarks) replaces its OSM boxes
-      if (entry.srcIdx === 821 || entry.srcIdx === 822) continue
+      // Blender/procedural church heroes (buildLandmarks) replace their OSM
+      // host boxes exactly by index (no centroid-radius guesses):
+      // Templo de la Cruz -> b[821]/b[822]; Catedral -> b[5]; Santa Rosa -> b[7]
+      if (entry.srcIdx === 821 || entry.srcIdx === 822 || entry.srcIdx === 5 || entry.srcIdx === 7) continue
       // Exclude raw duplicate OSM boxes inside Distrito Alameda superblock (replaced by real Blender GLBs + annex)
       {
         const daCos = Math.cos(0.362)
@@ -824,6 +949,10 @@ function buildBuildingsMeshes(
       const [alx, alz] = worldToAlamedaLocal(cx, cz)
       if (Math.abs(alx) < ALAMEDA_FRAME.halfW - 4 && Math.abs(alz) < ALAMEDA_FRAME.halfD - 4) continue
     }
+
+    // FIX-RENDERS: nothing renders underneath corridor stores or the Casa hero
+    if (intersectsCasa(pts, cx, cz, minX, maxX, minZ, maxZ)) continue
+    if (intersectsHeldRects(pts, minX, maxX, minZ, maxZ)) continue
 
     // Exact 2D polygon collider (NO inflated AABB invisible walls!)
     if (maxX - minX > 2.4 && maxZ - minZ > 2.4 && maxX - minX < 180 && maxZ - minZ < 180) {
@@ -2478,6 +2607,31 @@ function buildHistoricLandmarks(
   addCircleCollider(163, -25, 16)
   addCircleCollider(182, -27, 12)
   addCircleCollider(155, -39, 14)
+
+  // 1b. Casa de la Corregidora — Blender hero on its exact OSM outer polygon
+  // (way 34855779; everything intersecting it is suppressed in the entry loop
+  // above, incl. the zenea-pilot footprint generated over the same lot;
+  // scripts/blender/build_casa_corregidora.py). Rule #7 explicit-commission
+  // exception, same pattern as the Cruz hero.
+  const casaHero = new THREE.Group()
+  casaHero.position.set(-543.4, sampleY(-543.4, -53.9), -53.9)
+  casaHero.rotation.y = -0.792
+  void loadPs1Glb('./models/casa_corregidora.glb', { cloneMaterials: false })
+    .then((loaded) => {
+      casaHero.add(loaded.scene)
+    })
+    .catch(() => {
+      const fb = new THREE.Mesh(new THREE.BoxGeometry(58, 9.5, 46), canteraMat)
+      fb.position.y = 3.4
+      fb.castShadow = true
+      casaHero.add(fb)
+    })
+  group.add(casaHero)
+  addCircleCollider(-543, -54, 16)
+  addCircleCollider(-525, -35, 13)
+  addCircleCollider(-560, -71, 13)
+  addCircleCollider(-522, -75, 12)
+  addCircleCollider(-555, -43, 12)
 
   // 2. Templo de San Francisco (next to Jardín Zenea)
   addChurch(lm.jardin_zenea[0] + 38, lm.jardin_zenea[1] + 22, { naveW: 15, naveL: 28, towerH: 26, domeColor: blueTileMat, rot: -0.15 })

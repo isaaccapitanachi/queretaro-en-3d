@@ -204,6 +204,29 @@ def main() -> None:
     keep_union = unary_union(keep_polys) if keep_polys else Polygon()
     print(f"Kept special/named/DENUE-host OSM buildings: {len(keep_indices)}")
 
+    # Blender heroes occupy rectilinear/extended footprints wider than the old
+    # OSM polygons: treat their FULL occupied area as kept obstacles so no
+    # generated footprint renders underneath them (FIX-RENDERS audit):
+    #  - Templo de la Cruz (templo_cruz.glb): full 57x35.5 m hero rect (incl.
+    #    buried skirt) at (158.5,-28.5) rot 0.16 — bar-only obstacles let the
+    #    mega-footprint centro_oriente[1204] through the court strip.
+    #  - Casa de la Corregidora (casa_corregidora.glb): exact OSM outer polygon
+    #    (way 34855779, game coords) of the mansion block.
+    _cruz_th = 0.16
+    _cruz_xd = (math.cos(_cruz_th), -math.sin(_cruz_th))
+    _cruz_zd = (math.sin(_cruz_th), math.cos(_cruz_th))
+    _cruz_rect = Polygon([
+        (158.5 + sx * 57 / 2 * _cruz_xd[0] + sz * 35.5 / 2 * _cruz_zd[0],
+         -28.5 + sx * 57 / 2 * _cruz_xd[1] + sz * 35.5 / 2 * _cruz_zd[1])
+        for sx, sz in ((-1, -1), (1, -1), (1, 1), (-1, 1))
+    ]).buffer(0.75, join_style=2)
+    _casa_outer = Polygon([
+        (-527.5, -94.8), (-557.7, -78.6), (-551.0, -66.2), (-560.3, -61.1),
+        (-565.4, -58.4), (-557.7, -44.1), (-554.1, -37.5), (-546.8, -41.4),
+        (-538.7, -26.3), (-517.2, -37.9), (-501.4, -46.4),
+    ]).buffer(0.75, join_style=2)
+    keep_union = unary_union([keep_union, _cruz_rect, _casa_outer])
+
     # Suppression polygons (skip rings): generated lots/constructions buffered,
     # minus roads/parks/aqueduct/terrace/kept buildings/Zenea pilot, split into
     # block components.

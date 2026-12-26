@@ -395,7 +395,7 @@
    "gameName": "",
    "gameType": "hist",
    "joinDist": 18.9,
-   "status": "osm-building",
+   "status": "procedural",
    "heroCandidate": true,
    "inahDocExample": true,
    "aliases": [

@@ -140,6 +140,21 @@ def main() -> None:
         if pb:
             bu = unary_union([p.buffer(0.35, join_style=2) for p in pb])
             existing_buildings_union = unary_union([existing_buildings_union, bu])
+    # Procedural named towers in living.ts (Ánfora / Porcelanite) occupy real
+    # lots here; keep generated footprints out from under them (FIX-RENDERS).
+    def _render_rect(cx, cz, w, d, rot):
+        xd = (math.cos(rot), -math.sin(rot))
+        zd = (math.sin(rot), math.cos(rot))
+        return Polygon([(cx + sx * w / 2 * xd[0] + sz * d / 2 * zd[0],
+                         cz + sx * w / 2 * xd[1] + sz * d / 2 * zd[1])
+                        for sx, sz in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+
+    _rotC = 0.362
+    existing_buildings_union = unary_union([
+        existing_buildings_union,
+        _render_rect(-52, 695, 32, 18, _rotC).buffer(2.0, join_style=2),          # Ánfora
+        _render_rect(-56, 636, 26, 14, _rotC + math.pi).buffer(2.0, join_style=2),  # Porcelanite
+    ])
     existing_union = unary_union(existing_skip) if existing_skip else Polygon()
     existing_excl = existing_union.buffer(1.5, join_style=2)
 

@@ -14,14 +14,15 @@ Reference (Wikimedia Commons, Templo de la Santa Cruz, Querétaro):
   - front block with triangular pediment and a great recessed arched portal
     with sloping buttresses;
   - smaller tile dome over the sanctuary (east end);
-  - two-storey convent wing down the south side with flat roof, balconied
-    windows and an arched door; wide atrio steps and a green-patina statue
-    before the south door.
+  - two-storey convent wing behind the church (north bar, matching OSM
+    b[822]) with flat roof, balconied windows and an arched door; wide atrio
+    steps and a green-patina statue before the nave's south door.
 
 Coordinate contract (glTF Y-up via export_yup):
   - Blender X = church length, west front at X=-28, sanctuary at X=+28
-  - Blender Y = width, +Y north side (plain nave wall), -Y south/plaza side
-    (south door, convent wing, atrio steps) -> glTF -Z after export_yup
+  - Blender Y = width, -Y south/plaza side (nave south door facing Plaza
+    Fundadores, atrio steps), +Y north side (convent wing behind the church)
+    -> glTF -Z after export_yup maps Blender +Y to glTF -Z (north)
   - Blender Z = height, buried skirt to -1.60, atrio floor flush at 0
   - Origin = centre of the combined OSM footprint; in-game group at
     (158.5, sampleY, -28.5) with rotation.y ~= 0.114 aligning local +X to the
@@ -225,48 +226,48 @@ def build():
     # Buried plinth across the whole combined footprint (never floats)
     c.box("Stone", (0, 0, -0.8), (57, 35.5, 1.6))
 
-    # ---- Nave (north bar) ----
-    c.box("Stucco", (2, 7.5, 5.5), (46, 17, 11))                       # X -21..25, Y -1..16
-    c.prism("RoofTile", (2, 7.5, 11.0), 47.5, 18.6, 3.2)               # gabled tile roof
-    c.box("StoneLight", (2, -1.4, 11.1), (46.5, 0.7, 0.7))             # south eave parapet
+    # ---- Nave (south bar, opens to Plaza Fundadores) ----
+    c.box("Stucco", (2, -7.5, 5.5), (46, 17, 11))                      # X -21..25, Y -16..1
+    c.prism("RoofTile", (2, -7.5, 11.0), 47.5, 18.6, 3.2)              # gabled tile roof
+    c.box("StoneLight", (2, -16.4, 11.1), (46.5, 0.7, 0.7))            # south eave parapet
     for sx in range(-20, 24, 2):                                       # espadaña scallop crest
-        c.cyl("StuccoDark", (sx, -1.4, 11.7), 0.62, 0.8, segments=8)
+        c.cyl("StuccoDark", (sx, -16.4, 11.7), 0.62, 0.8, segments=8)
     for wx in (-16, 8):                                                # south nave windows
-        c.box("Dark", (wx, -1.15, 6.6), (1.4, 0.25, 3.2))
-        c.box("Stone", (wx, -1.2, 8.45), (1.9, 0.35, 0.4))
-        c.box("Stone", (wx, -1.2, 4.8), (1.8, 0.35, 0.35))
-    c.box("Dark", (14, -1.15, 5.2), (1.5, 0.25, 2.0))                  # small framed window (ref.)
-    c.box("Stone", (14, -1.2, 6.45), (2.0, 0.35, 0.35))
+        c.box("Dark", (wx, -16.15, 6.6), (1.4, 0.25, 3.2))
+        c.box("Stone", (wx, -16.2, 8.45), (1.9, 0.35, 0.4))
+        c.box("Stone", (wx, -16.2, 4.8), (1.8, 0.35, 0.35))
+    c.box("Dark", (14, -16.15, 5.2), (1.5, 0.25, 2.0))                 # small framed window (ref.)
+    c.box("Stone", (14, -16.2, 6.45), (2.0, 0.35, 0.35))
     for wx in (-10, 2, 14):                                            # north nave windows
-        c.box("Dark", (wx, 16.15, 6.6), (1.2, 0.25, 2.6))
-        c.box("Stone", (wx, 16.2, 8.1), (1.7, 0.35, 0.35))
+        c.box("Dark", (wx, 1.15, 6.6), (1.2, 0.25, 2.6))
+        c.box("Stone", (wx, 1.2, 8.1), (1.7, 0.35, 0.35))
 
     # South door with stone surround + statue on the atrio (refs 1-2)
-    arch_panel(c, "Dark", "Stone", -8, -1.25, "S", 4.2, 4.6)
-    c.box("Wood", (-8.95, -1.35, 1.8), (1.8, 0.2, 3.6))
-    c.box("Wood", (-7.05, -1.35, 1.8), (1.8, 0.2, 3.6))
-    c.box("Stone", (-8, -2.4, 0.18), (6.0, 1.8, 0.36))
-    c.box("Stone", (-8, -4.3, 0.8), (1.3, 1.3, 1.6))                   # statue pedestal
-    c.cyl("Patina", (-8, -4.3, 2.4), 0.5, 1.7, segments=8, radius_top=0.34)
-    c.dome("Patina", (-8, -4.3, 3.45), (0.3, 0.3, 0.34))
+    arch_panel(c, "Dark", "Stone", -8, -16.25, "S", 4.2, 4.6)
+    c.box("Wood", (-8.95, -16.35, 1.8), (1.8, 0.2, 3.6))
+    c.box("Wood", (-7.05, -16.35, 1.8), (1.8, 0.2, 3.6))
+    c.box("Stone", (-8, -17.4, 0.18), (6.0, 1.8, 0.36))
+    c.box("Stone", (-8, -19.3, 0.8), (1.3, 1.3, 1.6))                  # statue pedestal
+    c.cyl("Patina", (-8, -19.3, 2.4), 0.5, 1.7, segments=8, radius_top=0.34)
+    c.dome("Patina", (-8, -19.3, 3.45), (0.3, 0.3, 0.34))
 
-    # Sloping buttresses flanking the front block's south corner (ref. 2)
-    c.box("Stone", (-19.5, -3.4, 3.4), (2.0, 3.6, 7.6), rot_x=0.38)
-    c.box("Stone", (-19.5, 13.4, 3.4), (2.0, 3.6, 7.6), rot_x=-0.38)
+    # Sloping buttresses flanking the front block corners (ref. 2)
+    c.box("Stone", (-19.5, 3.4, 3.4), (2.0, 3.6, 7.6), rot_x=-0.38)
+    c.box("Stone", (-19.5, -13.4, 3.4), (2.0, 3.6, 7.6), rot_x=0.38)
 
     # ---- Front block (west) with pediment + great arched portal ----
-    c.box("Stucco", (-23.5, 4, 6.5), (9, 21, 13))                      # X -28..-19, Y -6.5..14.5
-    c.prism("StuccoDark", (-23.5, 4, 13.0), 9.6, 21.6, 3.4)            # pediment gable
-    c.box("Stone", (-23.5, 4, 13.15), (9.8, 22.0, 0.5))                # cornice band
-    arch_panel(c, "Dark", "Stone", -28.15, 4, "W", 5.0, 6.0)
-    c.box("Wood", (-28.3, 2.9, 2.2), (0.2, 2.1, 4.4))
-    c.box("Wood", (-28.3, 5.1, 2.2), (0.2, 2.1, 4.4))
-    c.box("StoneLight", (-28.25, 4, 9.2), (0.4, 3.6, 2.2))             # choir window above portal
-    c.box("Dark", (-28.45, 4, 9.2), (0.25, 2.8, 1.7))
-    cross(c, "Iron", -23.5, 4, 17.3, scale=0.8)
+    c.box("Stucco", (-23.5, -4, 6.5), (9, 21, 13))                     # X -28..-19, Y -14.5..6.5
+    c.prism("StuccoDark", (-23.5, -4, 13.0), 9.6, 21.6, 3.4)           # pediment gable
+    c.box("Stone", (-23.5, -4, 13.15), (9.8, 22.0, 0.5))               # cornice band
+    arch_panel(c, "Dark", "Stone", -28.15, -4, "W", 5.0, 6.0)
+    c.box("Wood", (-28.3, -5.1, 2.2), (0.2, 2.1, 4.4))
+    c.box("Wood", (-28.3, -2.9, 2.2), (0.2, 2.1, 4.4))
+    c.box("StoneLight", (-28.25, -4, 9.2), (0.4, 3.6, 2.2))            # choir window above portal
+    c.box("Dark", (-28.45, -4, 9.2), (0.25, 2.8, 1.7))
+    cross(c, "Iron", -23.5, -4, 17.3, scale=0.8)
 
     # ---- Bell tower (two belfry tiers, tile dome, iron cross) ----
-    tx, ty = -13, 3
+    tx, ty = -13, -3
     c.box("Stucco", (tx, ty, 8.5), (7.5, 7.5, 17))
     c.box("Stone", (tx, ty, 9.0), (8.2, 8.2, 0.5))
     c.box("Stone", (tx, ty, 16.9), (8.2, 8.2, 0.55))
@@ -293,33 +294,33 @@ def build():
     cross(c, "Iron", tx, ty, 37.2, scale=1.25)
 
     # ---- Sanctuary dome (east end) ----
-    c.cyl("Stucco", (17, 7.5, 12.6), 3.3, 2.4, segments=12)
-    c.dome("DomeTile", (17, 7.5, 13.8), (3.5, 3.5, 2.7))
-    c.cyl("StoneLight", (17, 7.5, 16.9), 0.7, 1.3, segments=8)
-    c.dome("DomeTile", (17, 7.5, 17.6), (0.85, 0.85, 0.7))
-    cross(c, "Iron", 17, 7.5, 19.3, scale=0.7)
+    c.cyl("Stucco", (17, -7.5, 12.6), 3.3, 2.4, segments=12)
+    c.dome("DomeTile", (17, -7.5, 13.8), (3.5, 3.5, 2.7))
+    c.cyl("StoneLight", (17, -7.5, 16.9), 0.7, 1.3, segments=8)
+    c.dome("DomeTile", (17, -7.5, 17.6), (0.85, 0.85, 0.7))
+    cross(c, "Iron", 17, -7.5, 19.3, scale=0.7)
 
-    # ---- Convent wing (south bar) ----
-    c.box("StuccoDark", (-2, -9.5, 4.0), (38, 12, 8))                  # X -21..17, Y -15.5..-3.5
-    c.box("RoofTile", (-2, -9.5, 8.25), (38.8, 12.8, 0.5))             # flat tile slab roof
-    c.box("StoneLight", (-2, -15.7, 8.7), (38.6, 0.45, 0.9))           # parapets
-    c.box("StoneLight", (-2, -3.3, 8.7), (38.6, 0.45, 0.9))
-    c.box("StoneLight", (-21.2, -9.5, 8.7), (0.45, 12.6, 0.9))
-    for wx in (-16, -9, -2, 5, 12):                                    # upper windows + balconies
-        c.box("Dark", (wx, -15.65, 5.7), (1.5, 0.25, 2.2))
-        c.box("Stone", (wx, -15.7, 7.0), (2.0, 0.35, 0.4))
-        c.box("StoneLight", (wx, -16.1, 4.45), (2.3, 0.9, 0.18))
+    # ---- Convent wing (north bar, behind the church) ----
+    c.box("StuccoDark", (-2, 9.5, 4.0), (38, 12, 8))                   # X -21..17, Y 3.5..15.5
+    c.box("RoofTile", (-2, 9.5, 8.25), (38.8, 12.8, 0.5))              # flat tile slab roof
+    c.box("StoneLight", (-2, 15.7, 8.7), (38.6, 0.45, 0.9))            # parapets
+    c.box("StoneLight", (-2, 3.3, 8.7), (38.6, 0.45, 0.9))
+    c.box("StoneLight", (-21.2, 9.5, 8.7), (0.45, 12.6, 0.9))
+    for wx in (-16, -9, -2, 5, 12):                                    # upper windows + balconies (north face)
+        c.box("Dark", (wx, 15.65, 5.7), (1.5, 0.25, 2.2))
+        c.box("Stone", (wx, 15.7, 7.0), (2.0, 0.35, 0.4))
+        c.box("StoneLight", (wx, 16.1, 4.45), (2.3, 0.9, 0.18))
     for wx in (-14, -6, 2):                                            # ground windows
-        c.box("Dark", (wx, -15.65, 2.1), (1.3, 0.25, 1.9))
-        c.box("Stone", (wx, -15.7, 3.2), (1.8, 0.35, 0.35))
-    arch_panel(c, "Dark", "Stone", 13, -15.65, "S", 2.6, 3.0)
-    c.box("Wood", (13, -15.8, 1.5), (2.2, 0.2, 3.0))
+        c.box("Dark", (wx, 15.65, 2.1), (1.3, 0.25, 1.9))
+        c.box("Stone", (wx, 15.7, 3.2), (1.8, 0.35, 0.35))
+    arch_panel(c, "Dark", "Stone", 13, 15.65, "N", 2.6, 3.0)
+    c.box("Wood", (13, 15.8, 1.5), (2.2, 0.2, 3.0))
 
-    # ---- Atrio steps (south + west fronts) ----
-    c.box("Stone", (-2, -16.9, 0.28), (54, 2.6, 0.55))
-    c.box("StoneLight", (-2, -18.4, 0.14), (54, 1.4, 0.28))
+    # ---- Atrio steps (south nave front + west front) ----
+    c.box("Stone", (-2, -17.3, 0.28), (54, 2.6, 0.55))
+    c.box("StoneLight", (-2, -18.8, 0.14), (54, 1.4, 0.28))
     c.box("Stone", (-29.3, 0, 0.28), (2.2, 24, 0.55))
-    c.box("Stone", (-21, -2.2, 0.2), (16, 2.8, 0.4))                   # court between nave and convent
+    c.box("Stone", (-21, 2.2, 0.2), (16, 2.8, 0.4))                    # court between nave and convent
 
     objs = c.build(mats, "Cruz")
     for o in objs:

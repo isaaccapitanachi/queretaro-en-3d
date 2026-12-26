@@ -129,6 +129,21 @@ def main() -> None:
         if pb:
             bu = unary_union([p.buffer(0.35, join_style=2) for p in pb])
             existing_buildings_union = unary_union([existing_buildings_union, bu])
+    # Procedural churches in city.ts (Santa Rosa / Catedral) occupy nave rects
+    # slightly wider than their OSM host polygons; keep footprints out from
+    # under them (FIX-RENDERS audit).
+    def _render_rect(cx, cz, w, d, rot):
+        xd = (math.cos(rot), -math.sin(rot))
+        zd = (math.sin(rot), math.cos(rot))
+        return Polygon([(cx + sx * w / 2 * xd[0] + sz * d / 2 * zd[0],
+                         cz + sx * w / 2 * xd[1] + sz * d / 2 * zd[1])
+                        for sx, sz in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+
+    existing_buildings_union = unary_union([
+        existing_buildings_union,
+        _render_rect(-1207.2, 547.9, 14, 30, 0.1).buffer(1.0, join_style=2),   # Santa Rosa nave
+        _render_rect(-1206.8, 191.1, 15, 28, 0.05).buffer(1.0, join_style=2),  # Catedral nave
+    ])
     existing_union = unary_union(existing_skip) if existing_skip else Polygon()
     existing_excl = existing_union.buffer(1.5, join_style=2)
 
