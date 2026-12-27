@@ -914,6 +914,27 @@ function buildBuildingsMeshes(
     }
     return false
   }
+  // Teresitas hero suppression polygons (temple relation 12938994 outer, portico
+  // escalinata strip, Reforma/Curia wing strip, Vergara/Conservatorio strip)
+  const TERESITAS_POLYS: Vec2[][] = [
+    [[-402.4, 251.3], [-389.8, 281.5], [-386.0, 291.0], [-370.4, 284.7], [-386.8, 245.6]],
+    [[-386.7, 238.7], [-408.3, 246.6], [-405.8, 253.2], [-384.3, 245.2]],
+    [[-429, 153], [-410, 157], [-409, 267], [-427, 269]],
+    [[-352, 308], [-314, 311], [-315, 352], [-350, 350]]
+  ]
+  const intersectsHeroPoly = (pts: Vec2[], cx: number, cz: number, minX: number, maxX: number, minZ: number, maxZ: number): boolean => {
+    if (maxX < -429 || minX > -314 || maxZ < 153 || minZ > 352) return false
+    for (const poly of TERESITAS_POLYS) {
+      if (pointInPolygon(cx, cz, poly)) return true
+      for (const [px, pz] of pts) {
+        if (pointInPolygon(px, pz, poly)) return true
+      }
+      for (const [px, pz] of poly) {
+        if (pointInPolygon(px, pz, pts)) return true
+      }
+    }
+    return false
+  }
 
   for (let eIdx = 0; eIdx < entries.length; eIdx++) {
     const entry = entries[eIdx]
@@ -978,6 +999,11 @@ function buildBuildingsMeshes(
     // FIX-RENDERS: nothing renders underneath corridor stores or the Casa hero
     if (intersectsCasa(pts, cx, cz, minX, maxX, minZ, maxZ)) continue
     if (intersectsSFTemple(pts, cx, cz, minX, maxX, minZ, maxZ)) continue
+    // Teresitas/Conservatorio hero footprints (temple relation polygon, portico
+    // escalinata strip, Reforma/Curia wing strip, Vergara conservatory strip;
+    // see TERESITAS_CONSERVATORIO_FUENTES.md §4 — cloister interiors behind the
+    // frontage wings stay rendered, b[84] was clipped in queretaro.json)
+    if (intersectsHeroPoly(pts, cx, cz, minX, maxX, minZ, maxZ)) continue
     if (intersectsHeldRects(pts, minX, maxX, minZ, maxZ)) continue
 
     // Exact 2D polygon collider (NO inflated AABB invisible walls!)
@@ -2796,6 +2822,65 @@ function buildHistoricLandmarks(
     }
     colliders.push({ kind: 'poly', pts: srPts, minX, maxX, minZ, maxZ })
   }
+
+  // 3b. Templo de Teresitas + Conservatorio «José Guadalupe Velázquez» —
+  // HD-first PBR Blender hero (neoclassical temple with hexastyle Ionic
+  // portico + escalinata, Reforma/Curia wing, Vergara conservatory wing with
+  // entrance stairs, and the three exterior bronze statues: Serra, Loarca,
+  // Josefa Vergara). Footprints suppressed by exact polygons in the entry
+  // loop above (TERESITAS_POLYS); cloister interiors behind the frontage
+  // wings stay rendered. Documented in TERESITAS_CONSERVATORIO_FUENTES.md;
+  // built by scripts/blender/build_teresitas.py. No procedural predecessor
+  // existed for this complex (only raw OSM boxes), so the fallback is minimal.
+  const TER_NO_CAST_SHADOW = new Set(['Teresitas_IronDark', 'Teresitas_GlassDark'])
+  const TER_NO_PS1_SNAP = new Set(['Teresitas_GlassDark'])
+  const teresitasHero = new THREE.Group()
+  teresitasHero.name = 'hero-teresitas-conservatorio'
+  teresitasHero.position.set(-387.1, sampleY(-387.1, 270.8), 270.8)
+  teresitasHero.matrixAutoUpdate = false
+  teresitasHero.updateMatrix()
+  void loadPbrGlb('./models/teresitas_conservatorio.glb', { cloneMaterials: false, applySnap: false })
+    .then((loaded) => {
+      loaded.scene.traverse((obj) => {
+        const mesh = obj as THREE.Mesh
+        if (mesh.isMesh) {
+          mesh.castShadow = !TER_NO_CAST_SHADOW.has(mesh.name)
+          mesh.receiveShadow = true
+          if (TER_NO_PS1_SNAP.has(mesh.name)) {
+            mesh.userData.noPs1Snap = true
+          }
+        }
+        obj.matrixAutoUpdate = false
+        obj.updateMatrix()
+      })
+      applyPs1VertexSnap(loaded.scene)
+      teresitasHero.add(loaded.scene)
+    })
+    .catch(() => {
+      const fb = new THREE.Mesh(new THREE.BoxGeometry(30, 11, 42), paleStone)
+      fb.position.set(0, 5.0, 0)
+      fb.castShadow = true
+      teresitasHero.add(fb)
+    })
+  group.add(teresitasHero)
+  for (const poly of [
+    [[-402.4, 251.3], [-389.8, 281.5], [-386.0, 291.0], [-370.4, 284.7], [-386.8, 245.6]] as Vec2[],
+    [[-386.7, 238.7], [-408.3, 246.6], [-405.8, 253.2], [-384.3, 245.2]] as Vec2[],
+    [[-429, 153], [-410, 157], [-409, 267], [-427, 269]] as Vec2[],
+    [[-352, 308], [-314, 311], [-315, 352], [-350, 350]] as Vec2[]
+  ]) {
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity
+    for (const [px, pz] of poly) {
+      if (px < minX) minX = px
+      if (px > maxX) maxX = px
+      if (pz < minZ) minZ = pz
+      if (pz > maxZ) maxZ = pz
+    }
+    colliders.push({ kind: 'poly', pts: poly, minX, maxX, minZ, maxZ })
+  }
+  addCircleCollider(-407, 236, 2.6)
+  addCircleCollider(-308, 329, 2.4)
+  addCircleCollider(-360, 240, 2.2)
 
   // 4. Catedral de Querétaro (San Felipe Neri)
   addChurch(lm.catedral[0], lm.catedral[1], { naveW: 15, naveL: 28, towerH: 24, domeColor: tileDomeMat, rot: 0.05 })
