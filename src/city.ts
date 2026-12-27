@@ -2855,7 +2855,8 @@ function buildTreesAndLamps(
   data: CityData,
   sampleY: (x: number, z: number) => number,
   canopyTrees?: Vec2[],
-  skipLegacyTree?: (x: number, z: number) => boolean
+  skipLegacyTree?: (x: number, z: number) => boolean,
+  pilotBuildings: { p: Vec2[]; holes?: Vec2[][] }[] = []
 ): { group: THREE.Group; lampGlowMat: THREE.MeshStandardMaterial } {
   const group = new THREE.Group()
   const alamedaBaseY = sampleY(ALAMEDA_FRAME.cx, ALAMEDA_FRAME.cz)
@@ -3005,13 +3006,78 @@ function buildTreesAndLamps(
     [-1176.57, 546.45],
     [-1232.13, 565.34]
   ]
-  const safeTrees = treePoints.filter(
+  const filteredTrees = treePoints.filter(
     (t) =>
       isClearOfRoads(t.x, t.z) &&
       !pointInPolygon(t.x, t.z, santaRosaTreeExcl) &&
       !(skipLegacyTree?.(t.x, t.z))
   )
 
+  // FIX-TREES (encime = 0): the GLB trees below reuse these exact validated
+  // points 1:1 (the old procedural crowns are NOT rendered anymore), but first
+  // drop any trunk landing INSIDE a building that stays rendered (OSM boxes +
+  // UrbanLab pilot footprints, holes excluded) and dedupe points closer than
+  // 4 m (canopy detections vs OSM trees vs park clusters can coincide).
+  const buildingBBoxes: { p: Vec2[]; holes?: Vec2[][]; minX: number; maxX: number; minZ: number; maxZ: number }[] = []
+  const pushBuildingPoly = (p: Vec2[], holes?: Vec2[][]) => {
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity
+    for (const [x, z] of p) {
+      if (x < minX) minX = x
+      if (x > maxX) maxX = x
+      if (z < minZ) minZ = z
+      if (z > maxZ) maxZ = z
+    }
+    buildingBBoxes.push({ p, holes, minX, maxX, minZ, maxZ })
+  }
+  for (const b of data.buildings) pushBuildingPoly(b.p)
+  for (const b of pilotBuildings) pushBuildingPoly(b.p, b.holes)
+  const insideBuilding = (x: number, z: number): boolean =>
+    buildingBBoxes.some(
+      (b) =>
+        x >= b.minX &&
+        x <= b.maxX &&
+        z >= b.minZ &&
+        z <= b.maxZ &&
+        pointInPolygon(x, z, b.p) &&
+        !(b.holes?.some((h) => pointInPolygon(x, z, h)) ?? false)
+    )
+  const dedupedTrees: typeof filteredTrees = []
+  {
+    const grid = new Map<string, typeof filteredTrees>()
+    const cell = 4
+    for (const t of filteredTrees) {
+      if (insideBuilding(t.x, t.z)) continue
+      const gx = Math.floor(t.x / cell)
+      const gz = Math.floor(t.z / cell)
+      let clash = false
+      for (let ix = gx - 1; ix <= gx + 1 && !clash; ix++) {
+        for (let iz = gz - 1; iz <= gz + 1 && !clash; iz++) {
+          const arr = grid.get(`${ix},${iz}`)
+          if (arr) {
+            for (const o of arr) {
+              if (Math.hypot(o.x - t.x, o.z - t.z) < 4) {
+                clash = true
+                break
+              }
+            }
+          }
+        }
+      }
+      if (clash) continue
+      dedupedTrees.push(t)
+      const key = `${gx},${gz}`
+      const arr = grid.get(key)
+      if (arr) arr.push(t)
+      else grid.set(key, [t])
+    }
+  }
+
+  const dummy = new THREE.Object3D()
+
+  // Legacy procedural crowns — kept ONLY as load-failure fallback (FIX-TREES:
+  // when the GLB trees load, these are never built, so an old tree and its new
+  // GLB replacement can never overlap at the same point).
+  const buildProceduralTrees = (): void => {
   // Authentic organic Querétaro tree silhouettes (broad irregular spreading Laureles/Ficus — NO lollipop spheres!)
   const trunkGeo = new THREE.CylinderGeometry(0.16, 0.32, 3.6, 7)
   trunkGeo.translate(0, 1.8, 0)
@@ -3034,14 +3100,12 @@ function buildTreesAndLamps(
   crownL3.scale(1.05, 0.72, 1.05)
   crownL3.translate(0.4, 5.45, -1.05)
 
-  const greenTrees = safeTrees.filter((t) => !t.jacaranda)
-  const jacTrees = safeTrees.filter((t) => t.jacaranda)
+  const greenTrees = dedupedTrees.filter((t) => !t.jacaranda)
+  const jacTrees = dedupedTrees.filter((t) => t.jacaranda)
 
-  const dummy = new THREE.Object3D()
-
-  const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, safeTrees.length)
+  const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, dedupedTrees.length)
   trunkInst.castShadow = true
-  safeTrees.forEach((t, i) => {
+  dedupedTrees.forEach((t, i) => {
     dummy.position.set(t.x, groundYForPoint(t.x, t.z), t.z)
     dummy.rotation.set(0, hash2(t.x, t.z) * Math.PI * 2, 0)
     dummy.scale.set(t.scale, t.scale, t.scale)
@@ -3098,6 +3162,91 @@ function buildTreesAndLamps(
     jacInst3.setMatrixAt(i, dummy.matrix)
   })
   group.add(jacInst1, jacInst2, jacInst3)
+  }
+
+  // FIX-TREES: mid-poly GLB trees from the Av. Universidad slice
+  // (univ_tree_laurel / univ_tree_jacaranda / univ_tree_willow), instanced in
+  // 450 m cells so frustum culling keeps the city-wide count cheap. Species:
+  // jacaranda flag -> jacaranda; in parks/Alameda hash -> willow (sauce);
+  // everything else laurel. GLB prototypes are ~9.8 m tall / ~10 m crown vs
+  // the procedural ~6.5 m / ~5.6 m, hence the 0.62 scale compensation.
+  type GlbTreeSpecies = 'laurel' | 'jacaranda' | 'willow'
+  const speciesOfTree = (t: (typeof dedupedTrees)[number]): GlbTreeSpecies => {
+    if (t.jacaranda) return 'jacaranda'
+    const [alx, alz] = worldToAlamedaLocal(t.x, t.z)
+    const inAlameda = Math.abs(alx) < ALAMEDA_FRAME.halfW && Math.abs(alz) < ALAMEDA_FRAME.halfD
+    const inPark = inAlameda || data.parks.some((pk) => pointInPolygon(t.x, t.z, pk.p))
+    if (inPark && hash2(t.x * 0.31 + 9.7, t.z * 0.43 - 4.2) < 0.18) return 'willow'
+    return 'laurel'
+  }
+  void (async () => {
+    const tryLoadTree = async (url: string) => {
+      try {
+        return await loadPbrGlb(url, { cloneMaterials: false })
+      } catch {
+        return null
+      }
+    }
+    const [laurelG, jacG, willowG] = await Promise.all([
+      tryLoadTree('./models/univ_tree_laurel.glb'),
+      tryLoadTree('./models/univ_tree_jacaranda.glb'),
+      tryLoadTree('./models/univ_tree_willow.glb')
+    ])
+    const protos: Record<GlbTreeSpecies, THREE.Group | null> = {
+      laurel: laurelG?.scene ?? null,
+      jacaranda: jacG?.scene ?? null,
+      willow: willowG?.scene ?? null
+    }
+    if (!protos.laurel && !protos.jacaranda && !protos.willow) {
+      buildProceduralTrees()
+      return
+    }
+    const protoFor = (s: GlbTreeSpecies): THREE.Group =>
+      (protos[s] ?? protos.laurel ?? protos.willow ?? protos.jacaranda) as THREE.Group
+    const bySpecies: Record<GlbTreeSpecies, typeof dedupedTrees> = { laurel: [], jacaranda: [], willow: [] }
+    for (const t of dedupedTrees) bySpecies[speciesOfTree(t)].push(t)
+
+    const dummyTree = new THREE.Object3D()
+    const subLocal = new THREE.Matrix4()
+    const combined = new THREE.Matrix4()
+    const addGlbTrees = (proto: THREE.Group, pts: typeof dedupedTrees): void => {
+      if (pts.length === 0) return
+      const cellSize = 450
+      const cells = new Map<string, typeof dedupedTrees>()
+      for (const t of pts) {
+        const key = `${Math.floor(t.x / cellSize)},${Math.floor(t.z / cellSize)}`
+        const arr = cells.get(key)
+        if (arr) arr.push(t)
+        else cells.set(key, [t])
+      }
+      proto.updateMatrixWorld(true)
+      const invRoot = new THREE.Matrix4().copy(proto.matrixWorld).invert()
+      proto.traverse((obj) => {
+        const mesh = obj as THREE.Mesh
+        if (!mesh.isMesh) return
+        subLocal.multiplyMatrices(invRoot, mesh.matrixWorld)
+        cells.forEach((cellPts) => {
+          const inst = new THREE.InstancedMesh(mesh.geometry, mesh.material, cellPts.length)
+          inst.castShadow = mesh.castShadow
+          inst.receiveShadow = mesh.receiveShadow
+          cellPts.forEach((t, i) => {
+            dummyTree.position.set(t.x, groundYForPoint(t.x, t.z) - 0.12, t.z)
+            dummyTree.rotation.set(0, hash2(t.x * 1.3, t.z * 0.7) * Math.PI * 2, 0)
+            dummyTree.scale.setScalar(t.scale * 0.62)
+            dummyTree.updateMatrix()
+            combined.multiplyMatrices(dummyTree.matrix, subLocal)
+            inst.setMatrixAt(i, combined)
+          })
+          inst.instanceMatrix.needsUpdate = true
+          inst.computeBoundingSphere()
+          group.add(inst)
+        })
+      })
+    }
+    for (const s of ['laurel', 'jacaranda', 'willow'] as GlbTreeSpecies[]) {
+      addGlbTrees(protoFor(s), bySpecies[s])
+    }
+  })()
 
   // Iconic tall Querétaro Washingtonia Palm Trees — instanced trunks + merged fronds (143 -> 2 draw calls!)
   const palmPlacements: { x: number; z: number; h: number }[] = []
@@ -3500,7 +3649,11 @@ export function buildCity(
     data,
     sampleY,
     aerialOpts?.canopyTrees,
-    sliceHelpers?.shouldSkipLegacyTree
+    sliceHelpers?.shouldSkipLegacyTree,
+    [
+      ...(aerialOpts?.urbanlabZenea?.buildings ?? []),
+      ...(aerialOpts?.urbanlabPilots ?? []).flatMap((p) => p.buildings)
+    ]
   )
   group.add(foliage.group)
   alameda.bindLampMat(foliage.lampGlowMat)
