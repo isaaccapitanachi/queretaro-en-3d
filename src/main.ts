@@ -760,6 +760,13 @@ async function init() {
       z: -13.1,
       yaw: yawTo(-25, 10)
     },
+    constitucion: {
+      id: 'constitucion',
+      label: 'Plaza Constitución · Fuente danzante',
+      x: -711,
+      z: 147,
+      yaw: yawTo(36, 5) // Calle Juárez west of the plaza, facing the ojo-de-agua fountain
+    },
     zenea: {
       id: 'zenea',
       label: 'Jardín Zenea · Templo de San Francisco',

@@ -2901,6 +2901,45 @@ function buildHistoricLandmarks(
     minX: -1054.9, maxX: -1045.1, minZ: 82.1, maxZ: 117.9
   })
 
+  // 6c. Plaza Constitución — HD-first PBR Blender hero (elevated cantera slab
+  // over the old market/parking block, circular ojo-de-agua fountain mound
+  // with dancing jets, golden globe pilasters, cube planters, Nierman
+  // sculpture). The slab polygon (convex hull of parks pk[0..4] + 4 m) was
+  // audited at zero overlap against OSM/UrbanLab/DENUE. Documented in
+  // PLAZA_CONSTITUCION_FUENTES.md; built by scripts/blender/build_plaza_constitucion.py.
+  const PC_NO_CAST_SHADOW = new Set(['PlazaConst_Water', 'PlazaConst_JetWhite'])
+  const PC_NO_PS1_SNAP = new Set(['PlazaConst_Water', 'PlazaConst_JetWhite'])
+  const plazaConstitucionHero = new THREE.Group()
+  plazaConstitucionHero.name = 'hero-plaza-constitucion'
+  plazaConstitucionHero.position.set(-675, sampleY(-675, 152), 152)
+  plazaConstitucionHero.matrixAutoUpdate = false
+  plazaConstitucionHero.updateMatrix()
+  void loadPbrGlb('./models/plaza_constitucion.glb', { cloneMaterials: false, applySnap: false })
+    .then((loaded) => {
+      loaded.scene.traverse((obj) => {
+        const mesh = obj as THREE.Mesh
+        if (mesh.isMesh) {
+          mesh.castShadow = !PC_NO_CAST_SHADOW.has(mesh.name)
+          mesh.receiveShadow = true
+          if (PC_NO_PS1_SNAP.has(mesh.name)) {
+            mesh.userData.noPs1Snap = true
+          }
+        }
+        obj.matrixAutoUpdate = false
+        obj.updateMatrix()
+      })
+      applyPs1VertexSnap(loaded.scene)
+      plazaConstitucionHero.add(loaded.scene)
+    })
+    .catch(() => {
+      const fb = new THREE.Mesh(new THREE.CylinderGeometry(9.5, 9.5, 1.2, 20), paleStone)
+      fb.position.y = 0.6
+      fb.castShadow = true
+      plazaConstitucionHero.add(fb)
+    })
+  group.add(plazaConstitucionHero)
+  addCircleCollider(-675, 152, 10.5)
+
   // 7. Monumento a la Corregidora (Jardín de la Corregidora)
   const corregidora = new THREE.Group()
   corregidora.position.set(lm.jardin_corregidora[0], sampleY(lm.jardin_corregidora[0], lm.jardin_corregidora[1]) + 0.08, lm.jardin_corregidora[1])
