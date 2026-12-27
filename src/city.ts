@@ -19,7 +19,8 @@ import {
   getPs1SidewalkTexture,
   getPs1StuccoTexture
 } from './ps1Textures'
-import { loadPs1Glb } from './glbLoader'
+import { loadPbrGlb, loadPs1Glb } from './glbLoader'
+import { applyPs1VertexSnap } from './ps1Polish'
 import { createUniversidadSliceHelpers, type UniversidadSliceData } from './universidadSlice'
 
 export type ColliderShape =
@@ -932,7 +933,7 @@ function buildBuildingsMeshes(
       if (Math.hypot(cx - -516.0, cz - 522.0) < 18) continue // La Michoacana -> b[50]
       // Blender/procedural church heroes (buildLandmarks) replace their OSM
       // host boxes exactly by index (no centroid-radius guesses):
-      // Templo de la Cruz -> b[821]/b[822]; Catedral -> b[5]; Santa Rosa -> b[7]
+      // Templo de la Cruz -> b[821]/b[822]; Catedral -> b[5]; Santa Rosa PBR hero -> b[7]
       if (entry.srcIdx === 821 || entry.srcIdx === 822 || entry.srcIdx === 5 || entry.srcIdx === 7) continue
       // Exclude raw duplicate OSM boxes inside Distrito Alameda superblock (replaced by real Blender GLBs + annex)
       {
@@ -2636,8 +2637,74 @@ function buildHistoricLandmarks(
   // 2. Templo de San Francisco (next to Jardín Zenea)
   addChurch(lm.jardin_zenea[0] + 38, lm.jardin_zenea[1] + 22, { naveW: 15, naveL: 28, towerH: 26, domeColor: blueTileMat, rot: -0.15 })
 
-  // 3. Templo de Santa Rosa de Viterbo (with iconic flying buttresses)
-  addChurch(lm.santa_rosa[0], lm.santa_rosa[1], { naveW: 14, naveL: 30, towerH: 27, domeColor: blueTileMat, rot: 0.1, buttresses: true })
+  // 3. Templo de Santa Rosa de Viterbo — HD-first PBR Blender hero on its exact
+  // OSM footprint (b[7] suppressed above by index) + north atrium/steps/botareles
+  // (scripts/blender/build_santa_rosa.py; refs/santa_rosa/santa_rosa_footprint.json).
+  // Procedural church kept only as load fallback.
+  const SR_ORIGIN_X = -1207.225
+  const SR_ORIGIN_Z = 547.95
+  const SR_ROT_Y = 0.327739
+  const SR_NO_CAST_SHADOW = new Set([
+    'SR_AtriumStairs',
+    'SR_ClockDial',
+    'SR_Iron',
+    'SR_Bronze',
+    'SR_WindowGlass',
+    'SR_WoodDoors'
+  ])
+  const SR_NO_PS1_SNAP = new Set(['SR_WindowGlass'])
+  const srLocalToWorld = (lx: number, lz: number): Vec2 => {
+    const c = Math.cos(SR_ROT_Y)
+    const s = Math.sin(SR_ROT_Y)
+    return [SR_ORIGIN_X + lx * c + lz * s, SR_ORIGIN_Z - lx * s + lz * c]
+  }
+  const santaRosaHero = new THREE.Group()
+  santaRosaHero.name = 'hero-santa-rosa-viterbo'
+  santaRosaHero.position.set(SR_ORIGIN_X, sampleY(SR_ORIGIN_X, SR_ORIGIN_Z), SR_ORIGIN_Z)
+  santaRosaHero.rotation.y = SR_ROT_Y
+  santaRosaHero.matrixAutoUpdate = false
+  santaRosaHero.updateMatrix()
+  // Defer applyPs1VertexSnap until after SR_WindowGlass is flagged noPs1Snap so PS1
+  // clip-space snapping cannot push a white frame triangle through the dark glass.
+  void loadPbrGlb('./models/santa_rosa_viterbo.glb', { cloneMaterials: false, applySnap: false })
+    .then((loaded) => {
+      loaded.scene.traverse((obj) => {
+        const mesh = obj as THREE.Mesh
+        if (mesh.isMesh) {
+          mesh.castShadow = !SR_NO_CAST_SHADOW.has(mesh.name)
+          mesh.receiveShadow = true
+          if (SR_NO_PS1_SNAP.has(mesh.name)) {
+            mesh.userData.noPs1Snap = true
+          }
+        }
+        obj.matrixAutoUpdate = false
+        obj.updateMatrix()
+      })
+      applyPs1VertexSnap(loaded.scene)
+      santaRosaHero.add(loaded.scene)
+    })
+    .catch(() => {
+      addChurch(lm.santa_rosa[0], lm.santa_rosa[1], { naveW: 14, naveL: 30, towerH: 27, domeColor: blueTileMat, rot: 0.1, buttresses: true })
+    })
+  group.add(santaRosaHero)
+  // Exact oriented polygon collider matching walls + botareles + north atrium/steps
+  // (keeps Calle José María Arteaga and Calle Ezequiel Montes asphalt fully clear)
+  {
+    const srPts: Vec2[] = [
+      srLocalToWorld(-29.1, -11.9),
+      srLocalToWorld(29.05, -11.9),
+      srLocalToWorld(29.05, 8.17),
+      srLocalToWorld(-29.1, 8.17)
+    ]
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity
+    for (const [px, pz] of srPts) {
+      if (px < minX) minX = px
+      if (px > maxX) maxX = px
+      if (pz < minZ) minZ = pz
+      if (pz > maxZ) maxZ = pz
+    }
+    colliders.push({ kind: 'poly', pts: srPts, minX, maxX, minZ, maxZ })
+  }
 
   // 4. Catedral de Querétaro (San Felipe Neri)
   addChurch(lm.catedral[0], lm.catedral[1], { naveW: 15, naveL: 28, towerH: 24, domeColor: tileDomeMat, rot: 0.05 })
@@ -2932,7 +2999,18 @@ function buildTreesAndLamps(
     }
   }
 
-  const safeTrees = treePoints.filter((t) => isClearOfRoads(t.x, t.z) && !(skipLegacyTree?.(t.x, t.z)))
+  const santaRosaTreeExcl: Vec2[] = [
+    [-1238.68, 546.08],
+    [-1183.12, 527.18],
+    [-1176.57, 546.45],
+    [-1232.13, 565.34]
+  ]
+  const safeTrees = treePoints.filter(
+    (t) =>
+      isClearOfRoads(t.x, t.z) &&
+      !pointInPolygon(t.x, t.z, santaRosaTreeExcl) &&
+      !(skipLegacyTree?.(t.x, t.z))
+  )
 
   // Authentic organic Querétaro tree silhouettes (broad irregular spreading Laureles/Ficus — NO lollipop spheres!)
   const trunkGeo = new THREE.CylinderGeometry(0.16, 0.32, 3.6, 7)

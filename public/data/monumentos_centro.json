@@ -124,7 +124,7 @@
    "gameName": "Santa Rosa de Viterbo",
    "gameType": "temp",
    "joinDist": 0.0,
-   "status": "procedural",
+   "status": "blender-hero",
    "heroCandidate": true,
    "inahDocExample": true,
    "aliases": [],

@@ -129,9 +129,11 @@ def main() -> None:
         if pb:
             bu = unary_union([p.buffer(0.35, join_style=2) for p in pb])
             existing_buildings_union = unary_union([existing_buildings_union, bu])
-    # Procedural churches in city.ts (Santa Rosa / Catedral) occupy nave rects
-    # slightly wider than their OSM host polygons; keep footprints out from
-    # under them (FIX-RENDERS audit).
+    # Procedural church Catedral occupies a nave rect slightly wider than its OSM
+    # host polygon; Santa Rosa de Viterbo is a commissioned Blender PBR hero
+    # (`santa_rosa_viterbo.glb`, refs/santa_rosa/santa_rosa_footprint.json)
+    # whose exact footprint (temple + botareles + atrium + stairs + cornices)
+    # must stay completely clear of UrbanLab footprints (FIX-RENDERS / rule #7).
     def _render_rect(cx, cz, w, d, rot):
         xd = (math.cos(rot), -math.sin(rot))
         zd = (math.sin(rot), math.cos(rot))
@@ -139,10 +141,25 @@ def main() -> None:
                          cz + sx * w / 2 * xd[1] + sz * d / 2 * zd[1])
                         for sx, sz in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
 
+    _sr_fp_path = ROOT / "refs" / "santa_rosa" / "santa_rosa_footprint.json"
+    if _sr_fp_path.exists():
+        _sr_coords = json.loads(_sr_fp_path.read_text(encoding="utf-8"))["worldXZ"]
+    else:
+        _sr_coords = [
+            [-1238.682, 546.077],
+            [-1183.116, 527.184],
+            [-1176.566, 546.451],
+            [-1232.132, 565.343],
+        ]
+    santa_rosa_hero_poly = Polygon(_sr_coords)
+    if not santa_rosa_hero_poly.is_valid:
+        santa_rosa_hero_poly = santa_rosa_hero_poly.buffer(0)
+    santa_rosa_reclip = santa_rosa_hero_poly.buffer(0.12, join_style=2)
+
     existing_buildings_union = unary_union([
         existing_buildings_union,
-        _render_rect(-1207.2, 547.9, 14, 30, 0.1).buffer(1.0, join_style=2),   # Santa Rosa nave
-        _render_rect(-1206.8, 191.1, 15, 28, 0.05).buffer(1.0, join_style=2),  # Catedral nave
+        santa_rosa_hero_poly.buffer(0.35, join_style=2),                      # Santa Rosa Blender hero
+        _render_rect(-1206.8, 191.1, 15, 28, 0.05).buffer(1.0, join_style=2), # Catedral nave
     ])
     existing_union = unary_union(existing_skip) if existing_skip else Polygon()
     existing_excl = existing_union.buffer(1.5, join_style=2)
@@ -390,6 +407,10 @@ def main() -> None:
         if merged.intersects(existing_buildings_union):
             merged = merged.difference(existing_buildings_union)
         merged = merged.simplify(0.35, preserve_topology=True)
+        # Re-clip against the exact Santa Rosa hero footprint post-simplify so
+        # edge simplification never pulls a CEART vertex back over the atrium/steps.
+        if merged.intersects(santa_rosa_reclip):
+            merged = merged.difference(santa_rosa_reclip)
         geoms = list(merged.geoms) if isinstance(merged, MultiPolygon) else [merged]
         for gp in geoms:
             if not gp.is_valid:
@@ -433,6 +454,7 @@ def main() -> None:
             .difference(extra_exclusions)
             .difference(existing_buildings_union)
             .simplify(0.35, preserve_topology=True)
+            .difference(santa_rosa_reclip)
         )
         ugeoms = list(uu.geoms) if isinstance(uu, MultiPolygon) else [uu]
         for gp in ugeoms:

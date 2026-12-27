@@ -746,6 +746,13 @@ async function init() {
       z: 26.8,
       yaw: yawTo(-64.7, 16.7)
     },
+    'santa-rosa': {
+      id: 'santa-rosa',
+      label: 'Templo de Santa Rosa de Viterbo · Calle Arteaga',
+      x: -1178.0,
+      z: 520.5,
+      yaw: yawTo(-90.6, 30.5) // Calle José María Arteaga westbound facing tower, twin portals, botareles & dome
+    },
     armas: {
       id: 'armas',
       label: 'Plaza de Armas · Centro Histórico',
