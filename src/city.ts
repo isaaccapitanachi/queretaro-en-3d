@@ -2802,23 +2802,104 @@ function buildHistoricLandmarks(
 
   // 5. (Jardín Zenea kiosk/fountain/planters: part of the §2 hero ensemble)
 
-  // 6. Plaza de Armas — Fuente del Marqués de la Villa del Villar del Águila
-  const fountain = new THREE.Group()
-  fountain.position.set(lm.plaza_armas[0], sampleY(lm.plaza_armas[0], lm.plaza_armas[1]) + 0.08, lm.plaza_armas[1])
-  const basin = new THREE.Mesh(new THREE.CylinderGeometry(4.4, 4.8, 0.85, 12), paleStone)
-  basin.position.y = 0.42
-  fountain.add(basin)
-  const water = new THREE.Mesh(new THREE.CylinderGeometry(3.9, 3.9, 0.15, 12), waterMat)
-  water.position.y = 0.78
-  fountain.add(water)
-  const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 1.2, 3.6, 8), canteraMat)
-  ped.position.y = 2.2
-  fountain.add(ped)
-  const statue = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.55, 2.2, 8), ironMat)
-  statue.position.y = 5.0
-  fountain.add(statue)
-  group.add(fountain)
-  addCircleCollider(lm.plaza_armas[0], lm.plaza_armas[1], 4.8)
+  // 6. Plaza de Armas ensemble — HD-first PBR Blender hero (Fuente del Marqués
+  // with its four corner dogs + statue, quadrant flower planters, clipped
+  // laurel hedge frame) inside park pk[26] (audited zero-overlap; the Casa de
+  // la Corregidora on its west side is the separate HÉROE-3). Documented in
+  // PLAZA_ARMAS_FUENTES.md; built by scripts/blender/build_plazas.py.
+  // Procedural fountain kept ONLY as load-failure fallback.
+  const PA_NO_CAST_SHADOW = new Set(['JzArmas_Water', 'JzArmas_Flowers'])
+  const PA_NO_PS1_SNAP = new Set(['JzArmas_Water'])
+  const plazaArmasHero = new THREE.Group()
+  plazaArmasHero.name = 'hero-plaza-armas'
+  plazaArmasHero.position.set(lm.plaza_armas[0], sampleY(lm.plaza_armas[0], lm.plaza_armas[1]), lm.plaza_armas[1])
+  plazaArmasHero.matrixAutoUpdate = false
+  plazaArmasHero.updateMatrix()
+  void loadPbrGlb('./models/plaza_armas.glb', { cloneMaterials: false, applySnap: false })
+    .then((loaded) => {
+      loaded.scene.traverse((obj) => {
+        const mesh = obj as THREE.Mesh
+        if (mesh.isMesh) {
+          mesh.castShadow = !PA_NO_CAST_SHADOW.has(mesh.name)
+          mesh.receiveShadow = true
+          if (PA_NO_PS1_SNAP.has(mesh.name)) {
+            mesh.userData.noPs1Snap = true
+          }
+        }
+        obj.matrixAutoUpdate = false
+        obj.updateMatrix()
+      })
+      applyPs1VertexSnap(loaded.scene)
+      plazaArmasHero.add(loaded.scene)
+    })
+    .catch(() => {
+      const fountain = new THREE.Group()
+      fountain.position.set(lm.plaza_armas[0], sampleY(lm.plaza_armas[0], lm.plaza_armas[1]) + 0.08, lm.plaza_armas[1])
+      const basin = new THREE.Mesh(new THREE.CylinderGeometry(4.4, 4.8, 0.85, 12), paleStone)
+      basin.position.y = 0.42
+      fountain.add(basin)
+      const water = new THREE.Mesh(new THREE.CylinderGeometry(3.9, 3.9, 0.15, 12), waterMat)
+      water.position.y = 0.78
+      fountain.add(water)
+      const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 1.2, 3.6, 8), canteraMat)
+      ped.position.y = 2.2
+      fountain.add(ped)
+      const statue = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.55, 2.2, 8), ironMat)
+      statue.position.y = 5.0
+      fountain.add(statue)
+      plazaArmasHero.add(fountain)
+    })
+  group.add(plazaArmasHero)
+  addCircleCollider(lm.plaza_armas[0], lm.plaza_armas[1], 7.5)
+
+  // 6b. Jardín Guerrero ensemble — HD-first PBR Blender hero (clipped hedge
+  // frame, elongated cantera fountain with tiered surtidores, bronze statue
+  // of Vicente Guerrero on cantera pedestal with iron fence) inside park
+  // pk[5] (audited zero-overlap). Documented in JARDIN_GUERRERO_FUENTES.md.
+  const JG_NO_CAST_SHADOW = new Set(['JzGuerrero_Water', 'JzGuerrero_IronDark'])
+  const JG_NO_PS1_SNAP = new Set(['JzGuerrero_Water'])
+  const jardinGuerreroHero = new THREE.Group()
+  jardinGuerreroHero.name = 'hero-jardin-guerrero'
+  jardinGuerreroHero.position.set(lm.jardin_guerrero[0], sampleY(lm.jardin_guerrero[0], lm.jardin_guerrero[1]), lm.jardin_guerrero[1])
+  jardinGuerreroHero.matrixAutoUpdate = false
+  jardinGuerreroHero.updateMatrix()
+  void loadPbrGlb('./models/jardin_guerrero.glb', { cloneMaterials: false, applySnap: false })
+    .then((loaded) => {
+      loaded.scene.traverse((obj) => {
+        const mesh = obj as THREE.Mesh
+        if (mesh.isMesh) {
+          mesh.castShadow = !JG_NO_CAST_SHADOW.has(mesh.name)
+          mesh.receiveShadow = true
+          if (JG_NO_PS1_SNAP.has(mesh.name)) {
+            mesh.userData.noPs1Snap = true
+          }
+        }
+        obj.matrixAutoUpdate = false
+        obj.updateMatrix()
+      })
+      applyPs1VertexSnap(loaded.scene)
+      jardinGuerreroHero.add(loaded.scene)
+    })
+    .catch(() => {
+      const fb = new THREE.Mesh(new THREE.BoxGeometry(9, 1.2, 26), paleStone)
+      fb.position.set(7.1, 0.6, 3.1)
+      fb.castShadow = true
+      jardinGuerreroHero.add(fb)
+      const fbStatue = new THREE.Mesh(new THREE.BoxGeometry(2, 4.2, 2), canteraMat)
+      fbStatue.position.set(5.1, 2.1, 45.1)
+      fbStatue.castShadow = true
+      jardinGuerreroHero.add(fbStatue)
+    })
+  group.add(jardinGuerreroHero)
+  addCircleCollider(-1052, 142, 3.2)
+  colliders.push({
+    kind: 'poly',
+    pts: [
+      [-1054.9, 87], [-1054.9, 113], [-1052, 117.9], [-1048, 117.9],
+      [-1045.1, 113], [-1045.1, 87], [-1048, 82.1], [-1052, 82.1]
+    ],
+    minX: -1054.9, maxX: -1045.1, minZ: 82.1, maxZ: 117.9
+  })
 
   // 7. Monumento a la Corregidora (Jardín de la Corregidora)
   const corregidora = new THREE.Group()
