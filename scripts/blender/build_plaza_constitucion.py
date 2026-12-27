@@ -243,6 +243,8 @@ def build():
         "JetWhite": flat_mat("ConstJetMat", (0.93, 0.96, 0.97), 0.35),
         "GoldStone": flat_mat("ConstGoldStoneMat", (0.78, 0.64, 0.29), 0.55, metallic=0.25),
         "GlobeWhite": flat_mat("ConstGlobeMat", (0.95, 0.92, 0.82), 0.4, emissive=(1.0, 0.85, 0.55)),
+        "WoodDark": flat_mat("ConstWoodMat", (0.43, 0.29, 0.18), 0.8),
+        "Flowers": textured_mat("ConstFlowersMat", "flowers.jpg", 0.95),
     }
     c = Collector()
     ring = [B(gx, gz)[:2] for gx, gz in SLAB_PTS]
@@ -324,13 +326,106 @@ def build():
             c.sphere("Hedge", (ix, iy, SLAB_TOP + 1.55), (1.0, 1.0, 0.78))
 
     # Leonardo Nierman sculpture (NE quadrant, abstract white forms)
-    nx_, ny_, _ = B(-652, 128)
+    nx_, ny_, _ = B(-658, 134)
     c.cyl("CanteraDark", (nx_, ny_, SLAB_TOP + 0.25), 1.7, 0.5, segments=12)
     c.cyl("WhiteStone", (nx_, ny_, SLAB_TOP + 2.3), 0.48, 3.6, segments=10, radius_top=0.07,
           rot_y=0.35, rot_z=0.4)
     c.cyl("WhiteStone", (nx_ + 0.8, ny_ + 0.35, SLAB_TOP + 1.9), 0.4, 2.8, segments=10, radius_top=0.06,
           rot_y=-0.3, rot_z=2.2)
     c.sphere("WhiteStone", (nx_ - 0.5, ny_ - 0.3, SLAB_TOP + 2.9), (0.85, 0.28, 1.55), rot_z=0.5)
+
+    # ---- Detail pass: medallion ring, walkway bands, flower beds, benches,
+    # info booth, Qrobici docks, entry bollards (all on the slab top)
+    def yaw_facing(fx, fy):
+        return math.atan2(-fx, fy)
+
+    # concentric medallion around the fountain (dark ring + rosa band)
+    c.cyl("CanteraDark", (0, 0, SLAB_TOP + 0.03), 12.7, 0.06, segments=28)
+    c.cyl("CanteraRosa", (0, 0, SLAB_TOP + 0.045), 11.5, 0.06, segments=28)
+
+    # longest slab edges -> walkway entries + steps midlines
+    edge_mid = []
+    for i in range(n):
+        x1, y1 = ring[i]
+        x2, y2 = ring[(i + 1) % n]
+        length = math.hypot(x2 - x1, y2 - y1)
+        if length >= 24:
+            edge_mid.append(((x1 + x2) / 2, (y1 + y2) / 2, math.atan2(y2 - y1, x2 - x1), length))
+    edge_mid.sort(key=lambda e: -e[3])
+    for (mx, my, eyaw, _ln) in edge_mid[:4]:
+        # walkway band from medallion to this edge
+        dx, dy = mx, my
+        dist = math.hypot(dx, dy)
+        ux, uy = dx / dist, dy / dist
+        start_r = 12.4
+        end_r = dist - 1.2
+        if end_r - start_r < 3:
+            continue
+        cxm = ux * (start_r + end_r) / 2
+        cym = uy * (start_r + end_r) / 2
+        c.box("CanteraLight", (cxm, cym, SLAB_TOP + 0.045), ((end_r - start_r), 3.6, 0.09),
+              rot_z=math.atan2(uy, ux))
+        # entry bollards flanking the walkway mouth
+        px_, py_ = -uy, ux
+        for sgn in (-1, 1):
+            c.cyl("GoldStone", (mx + px_ * sgn * 2.1, my + py_ * sgn * 2.1, SLAB_TOP + 0.35), 0.09, 0.7, segments=8)
+        # long flower beds inset from this edge at 1/3 and 2/3 points
+        ex, ey = math.cos(eyaw), math.sin(eyaw)
+        nx2, ny2 = -ey, ex
+        if nx2 * (mx - ccx) + ny2 * (my - ccy) > 0:
+            nx2, ny2 = -nx2, -ny2  # inward
+        for t in (0.32, 0.68):
+            bx = ex * (t - 0.5) * _ln * 0.62 + mx + nx2 * 4.6
+            by = ey * (t - 0.5) * _ln * 0.62 + my + ny2 * 4.6
+            if math.hypot(bx, by) < 16:
+                continue
+            c.box("CanteraDark", (bx, by, SLAB_TOP + 0.26), (10.5, 2.3, 0.52), rot_z=eyaw)
+            c.box("CanteraRosa", (bx, by, SLAB_TOP + 0.55), (10.7, 2.5, 0.14), rot_z=eyaw)
+            c.box("Flowers", (bx, by, SLAB_TOP + 0.62), (9.9, 1.8, 0.16), rot_z=eyaw)
+
+    # benches: ring of 8 facing the fountain + edge benches facing inward
+    def bench(cx_, cy_, yaw):
+        # local: seat length along X, backrest at -Y, sitter faces +Y
+        for si, soy in enumerate((-0.16, 0.0, 0.16)):
+            ox = math.cos(yaw) * 0 + (-math.sin(yaw)) * soy
+            oy = math.cos(yaw) * soy
+            c.box("WoodDark", (cx_ + ox, cy_ + oy, SLAB_TOP + 0.46), (2.3, 0.13, 0.06), rot_z=yaw)
+        for bz_off, bz in ((-0.30, SLAB_TOP + 0.78), (-0.34, SLAB_TOP + 1.02)):
+            ox = -math.sin(yaw) * bz_off
+            oy = math.cos(yaw) * bz_off
+            c.box("WoodDark", (cx_ + ox, cy_ + oy, bz), (2.3, 0.06, 0.16), rot_z=yaw, rot_x=-0.18)
+        for sgn in (-1, 1):
+            ox = math.cos(yaw) * sgn * 0.85
+            oy = math.sin(yaw) * sgn * 0.85
+            c.box("CanteraLight", (cx_ + ox, cy_ + oy, SLAB_TOP + 0.22), (0.22, 0.55, 0.44), rot_z=yaw)
+
+    for k in range(8):
+        a = math.radians(k * 45 + 22)
+        bx, by = math.cos(a) * 14.6, math.sin(a) * 14.6
+        bench(bx, by, yaw_facing(-math.cos(a), -math.sin(a)))
+    for (mx, my, eyaw, _ln) in edge_mid[:4]:
+        fx, fy = -mx, -my
+        fl = math.hypot(fx, fy)
+        fx, fy = fx / fl, fy / fl
+        for t in (-0.28, 0.28):
+            bx = mx + math.cos(eyaw) * t * _ln - fx * 3.4
+            by = my + math.sin(eyaw) * t * _ln - fy * 3.4
+            if math.hypot(bx, by) < 15:
+                continue
+            bench(bx, by, yaw_facing(fx, fy))
+
+    # tourist info booth (SE quadrant) + Qrobici dock row (south edge)
+    bx_, by_, _ = B(-648, 168)
+    c.box("CanteraDark", (bx_, by_, SLAB_TOP + 0.15), (3.6, 3.0, 0.3))
+    c.box("CanteraLight", (bx_, by_, SLAB_TOP + 1.5), (3.2, 2.6, 2.1))
+    c.box("GoldStone", (bx_, by_, SLAB_TOP + 2.68), (3.9, 3.3, 0.18))
+    c.box("CanteraDark", (bx_, by_ - 1.32, SLAB_TOP + 1.9), (2.2, 0.1, 0.75))  # south window band
+    c.box("CanteraDark", (bx_ - 1.62, by_, SLAB_TOP + 1.35), (0.1, 1.1, 1.9))  # west door
+    qx_, qy_, _ = B(-668, 176)
+    for qi in range(6):
+        c.cyl("CanteraDark", (qx_ + qi * 1.1 - 2.75, qy_, SLAB_TOP + 0.5), 0.09, 1.0, segments=8)
+    c.box("GoldStone", (qx_ - 2.75, qy_, SLAB_TOP + 1.15), (0.18, 0.5, 1.4))
+    c.box("CanteraLight", (qx_ - 2.75, qy_, SLAB_TOP + 1.9), (0.5, 0.16, 0.7))
 
     objs = c.build(mats, "PlazaConst")
     for o in objs:
