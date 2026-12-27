@@ -892,6 +892,28 @@ function buildBuildingsMeshes(
     }
     return false
   }
+  // Templo de San Francisco hero footprint (Jardín Zenea ensemble, Blender GLB):
+  // nave + tower + south chapel + atrio rects in the temple PCA frame
+  // (centroid (-648, 2.1), theta -0.3623; see JARDIN_ZENEA_FUENTES.md §6).
+  // The zenea pilot block zenea[73] was additionally clipped against this
+  // polygon +0.35 m in its JSON, so the Museo Regional block stays rendered.
+  const SF_TEMPLE_OUTER: Vec2[] = [
+    [-678.2, -1.4], [-676.6, 2.8], [-683.2, 5.3], [-676.4, 23.0],
+    [-668.9, 20.2], [-669.8, 17.9], [-668.9, 17.5], [-666.1, 25.0],
+    [-651.1, 19.3], [-653.9, 11.8], [-626.8, 1.6], [-631.8, -11.5],
+    [-668.2, 2.3], [-670.7, -4.3]
+  ]
+  const intersectsSFTemple = (pts: Vec2[], cx: number, cz: number, minX: number, maxX: number, minZ: number, maxZ: number): boolean => {
+    if (maxX < -683.2 || minX > -626.8 || maxZ < -11.5 || minZ > 25.0) return false
+    if (pointInPolygon(cx, cz, SF_TEMPLE_OUTER)) return true
+    for (const [px, pz] of pts) {
+      if (pointInPolygon(px, pz, SF_TEMPLE_OUTER)) return true
+    }
+    for (const [px, pz] of SF_TEMPLE_OUTER) {
+      if (pointInPolygon(px, pz, pts)) return true
+    }
+    return false
+  }
 
   for (let eIdx = 0; eIdx < entries.length; eIdx++) {
     const entry = entries[eIdx]
@@ -933,8 +955,10 @@ function buildBuildingsMeshes(
       if (Math.hypot(cx - -516.0, cz - 522.0) < 18) continue // La Michoacana -> b[50]
       // Blender/procedural church heroes (buildLandmarks) replace their OSM
       // host boxes exactly by index (no centroid-radius guesses):
-      // Templo de la Cruz -> b[821]/b[822]; Catedral -> b[5]; Santa Rosa PBR hero -> b[7]
-      if (entry.srcIdx === 821 || entry.srcIdx === 822 || entry.srcIdx === 5 || entry.srcIdx === 7) continue
+      // Templo de la Cruz -> b[821]/b[822]; Catedral -> b[5]; Santa Rosa PBR hero -> b[7];
+      // San Francisco (Jardín Zenea hero) -> b[5365] (its whole complex is also
+      // suppressed by the exact SF_TEMPLE_OUTER polygon test below)
+      if (entry.srcIdx === 821 || entry.srcIdx === 822 || entry.srcIdx === 5 || entry.srcIdx === 7 || entry.srcIdx === 5365) continue
       // Exclude raw duplicate OSM boxes inside Distrito Alameda superblock (replaced by real Blender GLBs + annex)
       {
         const daCos = Math.cos(0.362)
@@ -953,6 +977,7 @@ function buildBuildingsMeshes(
 
     // FIX-RENDERS: nothing renders underneath corridor stores or the Casa hero
     if (intersectsCasa(pts, cx, cz, minX, maxX, minZ, maxZ)) continue
+    if (intersectsSFTemple(pts, cx, cz, minX, maxX, minZ, maxZ)) continue
     if (intersectsHeldRects(pts, minX, maxX, minZ, maxZ)) continue
 
     // Exact 2D polygon collider (NO inflated AABB invisible walls!)
@@ -2634,8 +2659,74 @@ function buildHistoricLandmarks(
   addCircleCollider(-522, -75, 12)
   addCircleCollider(-555, -43, 12)
 
-  // 2. Templo de San Francisco (next to Jardín Zenea)
-  addChurch(lm.jardin_zenea[0] + 38, lm.jardin_zenea[1] + 22, { naveW: 15, naveL: 28, towerH: 26, domeColor: blueTileMat, rot: -0.15 })
+  // 2. Jardín Zenea ensemble — HD-first PBR Blender hero (temple + kiosk +
+  // Fuente de Hebe + jardineras) on its audited footprint: the temple complex
+  // replaces the fragmented OSM/pilot boxes inside SF_TEMPLE_OUTER (170 above;
+  // zenea[73] was clipped in JSON so the Museo block stays), kiosk/fountain/
+  // planters sit inside the park with nothing underneath. Documented in
+  // JARDIN_ZENEA_FUENTES.md; built by scripts/blender/build_jardin_zenea.py.
+  // Procedural church + kiosk below are kept ONLY as load-failure fallback.
+  const buildProceduralKiosk = (): void => {
+    const kiosco = new THREE.Group()
+    kiosco.position.set(lm.jardin_zenea[0], sampleY(lm.jardin_zenea[0], lm.jardin_zenea[1]) + 0.08, lm.jardin_zenea[1])
+    const kBase = new THREE.Mesh(new THREE.CylinderGeometry(5.6, 6.2, 1.5, 8), paleStone)
+    kBase.position.y = 0.75
+    kiosco.add(kBase)
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 4.2, 6), ironMat)
+      col.position.set(Math.cos(a) * 4.8, 3.6, Math.sin(a) * 4.8)
+      kiosco.add(col)
+    }
+    const kRoof = new THREE.Mesh(new THREE.ConeGeometry(6.2, 3.4, 8), copperMat)
+    kRoof.position.y = 7.2
+    kRoof.castShadow = true
+    kiosco.add(kRoof)
+    const kFinial = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.3, 1.5, 6), goldMat)
+    kFinial.position.y = 9.4
+    kiosco.add(kFinial)
+    group.add(kiosco)
+  }
+  const JZ_NO_CAST_SHADOW = new Set(['JardinZenea_GlassDark', 'JardinZenea_Water', 'JardinZenea_Flowers', 'JardinZenea_IronDark'])
+  const JZ_NO_PS1_SNAP = new Set(['JardinZenea_GlassDark', 'JardinZenea_Water'])
+  const jardinZeneaHero = new THREE.Group()
+  jardinZeneaHero.name = 'hero-jardin-zenea'
+  jardinZeneaHero.position.set(lm.jardin_zenea[0], sampleY(lm.jardin_zenea[0], lm.jardin_zenea[1]), lm.jardin_zenea[1])
+  jardinZeneaHero.matrixAutoUpdate = false
+  jardinZeneaHero.updateMatrix()
+  void loadPbrGlb('./models/jardin_zenea.glb', { cloneMaterials: false, applySnap: false })
+    .then((loaded) => {
+      loaded.scene.traverse((obj) => {
+        const mesh = obj as THREE.Mesh
+        if (mesh.isMesh) {
+          mesh.castShadow = !JZ_NO_CAST_SHADOW.has(mesh.name)
+          mesh.receiveShadow = true
+          if (JZ_NO_PS1_SNAP.has(mesh.name)) {
+            mesh.userData.noPs1Snap = true
+          }
+        }
+        obj.matrixAutoUpdate = false
+        obj.updateMatrix()
+      })
+      applyPs1VertexSnap(loaded.scene)
+      jardinZeneaHero.add(loaded.scene)
+    })
+    .catch(() => {
+      addChurch(lm.jardin_zenea[0] + 38, lm.jardin_zenea[1] + 22, { naveW: 15, naveL: 28, towerH: 26, domeColor: blueTileMat, rot: -0.15 })
+      buildProceduralKiosk()
+    })
+  group.add(jardinZeneaHero)
+  addCircleCollider(lm.jardin_zenea[0], lm.jardin_zenea[1], 6.2)
+  addCircleCollider(-773, -6, 4.0)
+  {
+    const sfPts: Vec2[] = [
+      [-678.2, -1.4], [-676.6, 2.8], [-683.2, 5.3], [-676.4, 23.0],
+      [-668.9, 20.2], [-669.8, 17.9], [-668.9, 17.5], [-666.1, 25.0],
+      [-651.1, 19.3], [-653.9, 11.8], [-626.8, 1.6], [-631.8, -11.5],
+      [-668.2, 2.3], [-670.7, -4.3]
+    ]
+    colliders.push({ kind: 'poly', pts: sfPts, minX: -683.2, maxX: -626.8, minZ: -11.5, maxZ: 25.0 })
+  }
 
   // 3. Templo de Santa Rosa de Viterbo — HD-first PBR Blender hero on its exact
   // OSM footprint (b[7] suppressed above by index) + north atrium/steps/botareles
@@ -2709,27 +2800,7 @@ function buildHistoricLandmarks(
   // 4. Catedral de Querétaro (San Felipe Neri)
   addChurch(lm.catedral[0], lm.catedral[1], { naveW: 15, naveL: 28, towerH: 24, domeColor: tileDomeMat, rot: 0.05 })
 
-  // 5. Jardín Zenea — Victorian octagonal Kiosco
-  const kiosco = new THREE.Group()
-  kiosco.position.set(lm.jardin_zenea[0], sampleY(lm.jardin_zenea[0], lm.jardin_zenea[1]) + 0.08, lm.jardin_zenea[1])
-  const kBase = new THREE.Mesh(new THREE.CylinderGeometry(5.6, 6.2, 1.5, 8), paleStone)
-  kBase.position.y = 0.75
-  kiosco.add(kBase)
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2
-    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 4.2, 6), ironMat)
-    col.position.set(Math.cos(a) * 4.8, 3.6, Math.sin(a) * 4.8)
-    kiosco.add(col)
-  }
-  const kRoof = new THREE.Mesh(new THREE.ConeGeometry(6.2, 3.4, 8), copperMat)
-  kRoof.position.y = 7.2
-  kRoof.castShadow = true
-  kiosco.add(kRoof)
-  const kFinial = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.3, 1.5, 6), goldMat)
-  kFinial.position.y = 9.4
-  kiosco.add(kFinial)
-  group.add(kiosco)
-  addCircleCollider(lm.jardin_zenea[0], lm.jardin_zenea[1], 6.2)
+  // 5. (Jardín Zenea kiosk/fountain/planters: part of the §2 hero ensemble)
 
   // 6. Plaza de Armas — Fuente del Marqués de la Villa del Villar del Águila
   const fountain = new THREE.Group()

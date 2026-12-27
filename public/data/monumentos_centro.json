@@ -241,7 +241,7 @@
    "gameName": "",
    "gameType": "hist",
    "joinDist": 9.6,
-   "status": "procedural",
+   "status": "blender-hero",
    "heroCandidate": true,
    "inahDocExample": true,
    "aliases": [],
