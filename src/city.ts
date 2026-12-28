@@ -965,6 +965,24 @@ function buildBuildingsMeshes(
     }
     return false
   }
+  // Museo Regional hero footprint (OSM relation 4147401 outer ring; filled —
+  // the two cloister patios must stay open: OSM boxes inside the patios are
+  // suppressed too. The zenea pilot block zenea[73] was clipped against this
+  // polygon in its JSON so the west block keeps rendering.)
+  const MUSEO_OUTER: Vec2[] = [
+    [-672.3, 32.9], [-644.9, 105.3], [-599.7, 88.1], [-622.4, 28.2], [-636.4, 33.6], [-641.2, 21.1]
+  ]
+  const intersectsMuseo = (pts: Vec2[], cx: number, cz: number, minX: number, maxX: number, minZ: number, maxZ: number): boolean => {
+    if (maxX < -672.3 || minX > -599.7 || maxZ < 21.1 || minZ > 105.3) return false
+    if (pointInPolygon(cx, cz, MUSEO_OUTER)) return true
+    for (const [px, pz] of pts) {
+      if (pointInPolygon(px, pz, MUSEO_OUTER)) return true
+    }
+    for (const [px, pz] of MUSEO_OUTER) {
+      if (pointInPolygon(px, pz, pts)) return true
+    }
+    return false
+  }
   const intersectsHeroPoly = (pts: Vec2[], cx: number, cz: number, minX: number, maxX: number, minZ: number, maxZ: number): boolean => {
     if (maxX < -429 || minX > -314 || maxZ < 153 || minZ > 352) return false
     for (const poly of TERESITAS_POLYS) {
@@ -1051,6 +1069,7 @@ function buildBuildingsMeshes(
     // Centro Sur pilot already excludes the mall — 0 overlaps measured)
     if (intersectsPuerta(pts, cx, cz, minX, maxX, minZ, maxZ)) continue
     if (intersectsTeatro(pts, cx, cz, minX, maxX, minZ, maxZ)) continue
+    if (intersectsMuseo(pts, cx, cz, minX, maxX, minZ, maxZ)) continue
     if (intersectsHeldRects(pts, minX, maxX, minZ, maxZ)) continue
 
     // Exact 2D polygon collider (NO inflated AABB invisible walls!)
@@ -3026,6 +3045,50 @@ function buildHistoricLandmarks(
     kind: 'poly',
     pts: [[-822.1, -155.2], [-797.1, -163.5], [-787.9, -136.3], [-821.0, -125.2], [-827.4, -144.3]],
     minX: -827.4, maxX: -787.9, minZ: -163.5, maxZ: -125.2
+  })
+
+  // 3e. Museo Regional de Querétaro (INAH) — HD-first PBR Blender hero over
+  // OSM relation 4147401: red-stucco cloister ranges around BOTH open patios
+  // (main cloister with cantera fountain, south patio planted), arcade
+  // recesses on the inner faces, Corregidora facade with entrance portal.
+  // Suppressed by the filled outer polygon above (patio infill boxes gone);
+  // pilot zenea[73] was clipped in JSON so the west block stays rendered.
+  // Documented in MUSEO_REGIONAL_FUENTES.md; built by scripts/blender/build_museo.py.
+  const MR_NO_CAST_SHADOW = new Set(['MuseoReg_GlassDark'])
+  const MR_NO_PS1_SNAP = new Set(['MuseoReg_GlassDark', 'MuseoReg_Water'])
+  const museoHero = new THREE.Group()
+  museoHero.name = 'hero-museo-regional'
+  museoHero.position.set(-636.1, sampleY(-636.1, 63.2), 63.2)
+  museoHero.matrixAutoUpdate = false
+  museoHero.updateMatrix()
+  void loadPbrGlb('./models/museo_regional.glb', { cloneMaterials: false, applySnap: false })
+    .then((loaded) => {
+      loaded.scene.traverse((obj) => {
+        const mesh = obj as THREE.Mesh
+        if (mesh.isMesh) {
+          mesh.castShadow = !MR_NO_CAST_SHADOW.has(mesh.name)
+          mesh.receiveShadow = true
+          if (MR_NO_PS1_SNAP.has(mesh.name)) {
+            mesh.userData.noPs1Snap = true
+          }
+        }
+        obj.matrixAutoUpdate = false
+        obj.updateMatrix()
+      })
+      applyPs1VertexSnap(loaded.scene)
+      museoHero.add(loaded.scene)
+    })
+    .catch(() => {
+      const fb = new THREE.Mesh(new THREE.BoxGeometry(70, 9.5, 80), paleStone)
+      fb.position.y = 4.2
+      fb.castShadow = true
+      museoHero.add(fb)
+    })
+  group.add(museoHero)
+  colliders.push({
+    kind: 'poly',
+    pts: [[-672.3, 32.9], [-644.9, 105.3], [-599.7, 88.1], [-622.4, 28.2], [-636.4, 33.6], [-641.2, 21.1]],
+    minX: -672.3, maxX: -599.7, minZ: 21.1, maxZ: 105.3
   })
 
   // 4. Catedral de Querétaro (San Felipe Neri)

@@ -767,6 +767,13 @@ async function init() {
       z: 147,
       yaw: yawTo(36, 5) // Calle Juárez west of the plaza, facing the ojo-de-agua fountain
     },
+    museo: {
+      id: 'museo',
+      label: 'Museo Regional · Corregidora',
+      x: -688,
+      z: 66,
+      yaw: yawTo(30, 3) // Av. Corregidora facing the museum entrance portal
+    },
     teatro: {
       id: 'teatro',
       label: 'Teatro de la República · Juárez y Peralta',
