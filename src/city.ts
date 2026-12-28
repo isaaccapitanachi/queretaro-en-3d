@@ -930,14 +930,21 @@ function buildBuildingsMeshes(
     [469.5, 877.9], [461.3, 845.6], [446.4, 813.9], [436.8, 793.6], [417.1, 782.0],
     [372.0, 777.7], [350.9, 774.6], [341.6, 766.0]
   ]
+  // North forecourt between Av. Constituyentes and the mall's north face:
+  // two Centro Sur pilot footprints (cs[2009]/cs[2010]) were rendering as
+  // stray houses right in the entrance plaza (reported by the user) — the
+  // real forecourt is open; no DENUE anchors inside this rect.
+  const PUERTA_FORECOURT: Vec2[] = [[336, 750], [400, 752], [401, 782], [338, 781]]
   const intersectsPuerta = (pts: Vec2[], cx: number, cz: number, minX: number, maxX: number, minZ: number, maxZ: number): boolean => {
-    if (maxX < 307.4 || minX > 473.7 || maxZ < 753.4 || minZ > 993.8) return false
-    if (pointInPolygon(cx, cz, PUERTA_OUTER)) return true
-    for (const [px, pz] of pts) {
-      if (pointInPolygon(px, pz, PUERTA_OUTER)) return true
-    }
-    for (const [px, pz] of PUERTA_OUTER) {
-      if (pointInPolygon(px, pz, pts)) return true
+    if (maxX < 307.4 || minX > 473.7 || maxZ < 750 || minZ > 993.8) return false
+    for (const poly of [PUERTA_OUTER, PUERTA_FORECOURT]) {
+      if (pointInPolygon(cx, cz, poly)) return true
+      for (const [px, pz] of pts) {
+        if (pointInPolygon(px, pz, poly)) return true
+      }
+      for (const [px, pz] of poly) {
+        if (pointInPolygon(px, pz, pts)) return true
+      }
     }
     return false
   }
