@@ -983,6 +983,24 @@ function buildBuildingsMeshes(
     }
     return false
   }
+  // Antiguo Palacio Municipal hero footprint (Catastro pilot cp[777] outer ring,
+  // filled — includes its NW patio infill box b[4714]; b[4748] (OXXO host) sits
+  // outside every containment test and keeps rendering north of the hero)
+  const PALACIO_OUTER: Vec2[] = [
+    [-1008.15, 212.33], [-1017.54, 183.85], [-1028.3, 185.89], [-1030.79, 173.2],
+    [-1021.64, 171.4], [-1024.1, 163.95], [-1052.29, 174.69], [-1037.88, 221.44]
+  ]
+  const intersectsPalacio = (pts: Vec2[], cx: number, cz: number, minX: number, maxX: number, minZ: number, maxZ: number): boolean => {
+    if (maxX < -1052.29 || minX > -1008.15 || maxZ < 163.95 || minZ > 221.44) return false
+    if (pointInPolygon(cx, cz, PALACIO_OUTER)) return true
+    for (const [px, pz] of pts) {
+      if (pointInPolygon(px, pz, PALACIO_OUTER)) return true
+    }
+    for (const [px, pz] of PALACIO_OUTER) {
+      if (pointInPolygon(px, pz, pts)) return true
+    }
+    return false
+  }
   const intersectsHeroPoly = (pts: Vec2[], cx: number, cz: number, minX: number, maxX: number, minZ: number, maxZ: number): boolean => {
     if (maxX < -429 || minX > -314 || maxZ < 153 || minZ > 352) return false
     for (const poly of TERESITAS_POLYS) {
@@ -1070,6 +1088,7 @@ function buildBuildingsMeshes(
     if (intersectsPuerta(pts, cx, cz, minX, maxX, minZ, maxZ)) continue
     if (intersectsTeatro(pts, cx, cz, minX, maxX, minZ, maxZ)) continue
     if (intersectsMuseo(pts, cx, cz, minX, maxX, minZ, maxZ)) continue
+    if (intersectsPalacio(pts, cx, cz, minX, maxX, minZ, maxZ)) continue
     if (intersectsHeldRects(pts, minX, maxX, minZ, maxZ)) continue
 
     // Exact 2D polygon collider (NO inflated AABB invisible walls!)
@@ -3089,6 +3108,52 @@ function buildHistoricLandmarks(
     kind: 'poly',
     pts: [[-672.3, 32.9], [-644.9, 105.3], [-599.7, 88.1], [-622.4, 28.2], [-636.4, 33.6], [-641.2, 21.1]],
     minX: -672.3, maxX: -599.7, minZ: 21.1, maxZ: 105.3
+  })
+
+  // 3f. Antiguo Palacio Municipal (hoy Delegación Centro Histórico) —
+  // HD-first PBR Blender hero over the Catastro footprint cp[777] verbatim:
+  // rusticated pink-cantera elevation of 3 levels facing the Jardín Guerrero
+  // across Andador Madero, central arched portal with coat-of-arms panel and
+  // triangular pediment, NW patio kept open. Suppressed by the filled
+  // polygon above (pilot cp[777] + patio infill b[4714] + interior boxes;
+  // OXXO host b[4748] north of the footprint stays rendered and aligned).
+  // Documented in PALACIO_MUNICIPAL_FUENTES.md; built by
+  // scripts/blender/build_palacio.py (+ build_palacio_textures.py).
+  const PM_NO_CAST_SHADOW = new Set(['PalacioMun_GlassDark', 'PalacioMun_IronDark'])
+  const PM_NO_PS1_SNAP = new Set(['PalacioMun_GlassDark'])
+  const palacioHero = new THREE.Group()
+  palacioHero.name = 'hero-palacio-municipal'
+  palacioHero.position.set(-1027.6, sampleY(-1027.6, 185.8), 185.8)
+  palacioHero.matrixAutoUpdate = false
+  palacioHero.updateMatrix()
+  void loadPbrGlb('./models/palacio_municipal.glb', { cloneMaterials: false, applySnap: false })
+    .then((loaded) => {
+      loaded.scene.traverse((obj) => {
+        const mesh = obj as THREE.Mesh
+        if (mesh.isMesh) {
+          mesh.castShadow = !PM_NO_CAST_SHADOW.has(mesh.name)
+          mesh.receiveShadow = true
+          if (PM_NO_PS1_SNAP.has(mesh.name)) {
+            mesh.userData.noPs1Snap = true
+          }
+        }
+        obj.matrixAutoUpdate = false
+        obj.updateMatrix()
+      })
+      applyPs1VertexSnap(loaded.scene)
+      palacioHero.add(loaded.scene)
+    })
+    .catch(() => {
+      const fb = new THREE.Mesh(new THREE.BoxGeometry(42, 10.5, 52), paleStone)
+      fb.position.y = 4.7
+      fb.castShadow = true
+      palacioHero.add(fb)
+    })
+  group.add(palacioHero)
+  colliders.push({
+    kind: 'poly',
+    pts: [[-1008.15, 212.33], [-1017.54, 183.85], [-1028.3, 185.89], [-1030.79, 173.2], [-1021.64, 171.4], [-1024.1, 163.95], [-1052.29, 174.69], [-1037.88, 221.44]],
+    minX: -1052.29, maxX: -1008.15, minZ: 163.95, maxZ: 221.44
   })
 
   // 4. Catedral de Querétaro (San Felipe Neri)

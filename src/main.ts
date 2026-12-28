@@ -767,6 +767,13 @@ async function init() {
       z: 147,
       yaw: yawTo(36, 5) // Calle Juárez west of the plaza, facing the ojo-de-agua fountain
     },
+    palacio: {
+      id: 'palacio',
+      label: 'Palacio Municipal · Jardín Guerrero',
+      x: -1042,
+      z: 158,
+      yaw: yawTo(4, 11) // Andador Madero facing the palace portal from the garden
+    },
     museo: {
       id: 'museo',
       label: 'Museo Regional · Corregidora',
