@@ -5,13 +5,17 @@ HD-first PBR -> PS1 derived (Etapa 8+), Santa Rosa/Zenea pattern: merged
 per-material collectors, packed 256px JPEG maps. Documentation, palette,
 layout and footprint audit: TERESITAS_CONSERVATORIO_FUENTES.md.
 
+Distribution follows the real city block (user-provided Google aerial +
+Esri/OSM cross-check): temple at NW with portico facing Reforma, Curia
+range along Reforma west of the portico, Conservatorio range along
+Calle Vergara Sur on the west edge of the block facing the street, with
+the three exterior bronze statues at their real fronts (Serra by the
+Curia wall, Loarca at the Vergara entrance, Josefa Vergara at the
+Reforma x Vergara corner). All modelled strips verified at 0 overlap
+against every rendered street ribbon.
+
 Local frame: origin = temple centroid game (-387.1, 270.8); Blender
-X = game +x, Y = game -z, Z = up; export_yup. Contents: neoclassical temple
-(hexastyle Ionic portico facing Reforma, podium + front escalinata, nave,
-campanario, apse), Reforma/Curia wing (pink cantera frontage with gold
-lettering), Vergara conservatory wing (entrance stairs east), and the three
-exterior bronze statues (Fray Junípero Serra, Prof. Eduardo Loarca Castillo,
-Josefa Vergara) on their terraces/plints.
+X = game +x, Y = game -z, Z = up; export_yup.
 
 Run headless: Blender --background --python scripts/blender/build_teresitas.py
 Or via Blender MCP exec(compile(open(...).read(), ...)).
@@ -39,6 +43,11 @@ TU = (math.cos(TTHETA), math.sin(TTHETA))
 TV = (-math.sin(TTHETA), math.cos(TTHETA))
 TROT = -TTHETA  # Blender rot_z so box +X follows TU
 SKIRT_Z = -0.8
+
+# Block-perimeter strips (game coords; design + ribbon checks in FUENTES §4)
+NORTH_CURIA = [[-428, 258], [-395, 242], [-396, 256], [-428, 270]]
+WEST_VERGARA = [[-352.4, 360.0], [-383.9, 309.3], [-412.3, 258.0], [-426.1, 258.0],
+                [-394.2, 315.4], [-366.5, 360.0]]
 
 
 def B(gx, gz, z=0.0):
@@ -288,30 +297,29 @@ def build():
         c.box("RoofCream", ctr, (38.5, 8.6, 0.35), rot_z=TROT, rot_x=-sgn * 0.42)
     tcyl("CanteraRosa", 17, 0, 7.5, SKIRT_Z, 11.0, segments=14)
     c.sphere("RoofCream", temple_pt(17, 0, 10.9), (7.5, 7.5, 3.0), rot_z=TROT)
-    # gray volute buttresses on the ochre band (visible behind the pediment)
     for uu in (-16, -8, 0, 8):
         for sgn in (-1, 1):
             tbox("CanteraGris", uu, sgn * 7.6, 1.1, 0.7, 11.2, 13.6)
 
     # ---- Portico: podium, front escalinata, 6 Ionic columns, entablature, pediment
     tbox("CanteraGris", -23.2, 0, 6.4, 22, -0.3, 1.1)
-    for i in range(5):  # wide front stairs descending toward Reforma (-u)
+    for i in range(5):
         top = 1.1 - 0.22 * (i + 1)
         tbox("CanteraLight", -26.65 - 0.55 * i, 0, 0.55, 22, -0.3, top)
     for vc in (-9, -5.4, -1.8, 1.8, 5.4, 9):
-        tbox("CanteraGris", -25.0, vc, 1.3, 1.3, 1.1, 1.55)          # base
-        tcyl("CanteraGris", -25.0, vc, 0.53, 1.55, 10.15, segments=12)  # fluted shaft (smooth cyl)
-        tbox("CanteraGris", -25.0, vc, 1.3, 1.3, 10.15, 10.55)       # capital block
-        tcyl("CanteraGris", -25.0, vc, 0.30, 10.05, 10.45, segments=8, axis="v")  # volute roll
-        tbox("CanteraLight", -25.0, vc, 1.45, 1.45, 10.55, 10.78)    # abacus
-    tbox("CanteraGris", -22.8, 0, 6.0, 22.6, 10.78, 12.3)            # entablature
-    tbox("CanteraLight", -22.8, 0, 6.3, 23.0, 12.05, 12.35)          # dentil band
+        tbox("CanteraGris", -25.0, vc, 1.3, 1.3, 1.1, 1.55)
+        tcyl("CanteraGris", -25.0, vc, 0.53, 1.55, 10.15, segments=12)
+        tbox("CanteraGris", -25.0, vc, 1.3, 1.3, 10.15, 10.55)
+        tcyl("CanteraGris", -25.0, vc, 0.30, 10.05, 10.45, segments=8, axis="v")
+        tbox("CanteraLight", -25.0, vc, 1.45, 1.45, 10.55, 10.78)
+    tbox("CanteraGris", -22.8, 0, 6.0, 22.6, 10.78, 12.3)
+    tbox("CanteraLight", -22.8, 0, 6.3, 23.0, 12.05, 12.35)
     tri_f = [temple_pt(-25.9, -11.3, 12.35), temple_pt(-25.9, 11.3, 12.35), temple_pt(-25.9, 0, 15.9)]
     tri_b = [temple_pt(-19.7, -11.3, 12.35), temple_pt(-19.7, 11.3, 12.35), temple_pt(-19.7, 0, 15.9)]
     c.prism("CanteraGris", tri_f, tri_b)
-    tcyl("CanteraLight", -26.05, 0, 1.15, 13.55, 13.95, segments=16, axis="u")  # medallion (z centre 13.75)
+    tcyl("CanteraLight", -26.05, 0, 1.15, 13.55, 13.95, segments=16, axis="u")
     tcyl("CanteraDark", -26.2, 0, 0.82, 13.6, 13.9, segments=16, axis="u")
-    tcyl("IronDark", -22.8, 0, 0.05, 15.9, 17.2, segments=6)         # apex cross
+    tcyl("IronDark", -22.8, 0, 0.05, 15.9, 17.2, segments=6)
     c.box("IronDark", temple_pt(-22.8, 0, 16.75), (0.85, 0.08, 0.08), rot_z=TROT)
 
     # ---- Facade wall behind columns: main door, side doors, oculus windows
@@ -321,7 +329,7 @@ def build():
     for sgn in (-1, 1):
         tbox("WoodDark", -20.75, sgn * 8.6, 0.35, 2.0, 1.1, 4.1)
         tcyl("WoodDark", -20.75, sgn * 8.6, 1.0, 3.95, 4.3, segments=10, axis="u")
-        tcyl("CanteraLight", -20.8, sgn * 5.4, 0.98, 7.35, 7.7, segments=14, axis="u")  # oculus ring
+        tcyl("CanteraLight", -20.8, sgn * 5.4, 0.98, 7.35, 7.7, segments=14, axis="u")
         tcyl("GlassDark", -20.9, sgn * 5.4, 0.72, 7.4, 7.65, segments=14, axis="u")
         c.box("CanteraDark", temple_pt(-21.0, sgn * 5.4, 7.52), (0.18, 1.35, 0.12), rot_z=TROT)
         c.box("CanteraDark", temple_pt(-21.0, sgn * 5.4, 7.52), (0.18, 0.12, 1.35), rot_z=TROT)
@@ -329,7 +337,7 @@ def build():
     # ---- Campanario behind the portico (east side): 2 bodies, bells, pyramid cap
     tbox("CanteraRosa", -18.5, -7.5, 7, 7, SKIRT_Z, 13.5)
     tbox("CanteraLight", -18.5, -7.5, 7.6, 7.6, 13.2, 13.8)
-    for off in (-1.7, 1.7):  # belfry arches west + north faces with bells
+    for off in (-1.7, 1.7):
         tbox("GlassDark", -22.05, -7.5 + off, 0.25, 1.5, 10.2, 12.9)
         tcyl("GlassDark", -22.05, -7.5 + off, 0.75, 12.75, 13.1, segments=10, axis="u")
         c.cyl("IronDark", temple_pt(-21.9, -7.5 + off, 12.15), 0.30, 0.55, segments=8, radius_top=0.16, rot_z=TROT)
@@ -343,129 +351,116 @@ def build():
     tcyl("IronDark", -18.5, -7.5, 0.05, 20.9, 22.1, segments=6)
     c.box("IronDark", temple_pt(-18.5, -7.5, 21.65), (0.8, 0.07, 0.07), rot_z=TROT)
 
-    # nave side barred windows
     for uu in (-10, 0, 10):
         for sgn in (-1, 1):
             tbox("GlassDark", uu, sgn * 7.55, 1.7, 0.22, 5.2, 7.6)
             for bo in (-0.5, 0.0, 0.5):
                 tbox("IronDark", uu + bo, sgn * 7.68, 0.09, 0.1, 5.2, 7.6)
 
-    # ---- Reforma wing (Curia): pink cantera frontage strip west of the temple.
-    # South end stops at z~240: Calle Reforma's axis crosses the strip's SE
-    # corner beyond that (axis (-411,243) -> (-438,255)); the strip must not
-    # be crossed by the street (user-reported). The freed SE ground becomes
-    # atrio wall + planter+Hedge below.
-    rw_pts = [[-429, 153], [-410, 157], [-409, 238], [-427, 240]]
-    rw = [B(gx, gz)[:2] for gx, gz in rw_pts]
-    c.ring_walls("CanteraRosa", rw, -0.4, 9.0)
-    rw_in = [(sum(p[0] for p in rw) / 4 + (x - sum(p[0] for p in rw) / 4) * 0.94,
-             sum(p[1] for p in rw) / 4 + (y - sum(p[1] for p in rw) / 4) * 0.94) for x, y in rw]
-    c.triangulated("CanteraDark", [rw_in], 9.02)
-    c.ring_walls("CanteraRosa", rw_in, 9.0, 9.55, flip=True)
-    # west-face windows (edge pts[3]->pts[0] in Blender ring = game west edge)
-    def edge_windows(ring_game, count, z0, z1, mat="GlassDark", balcony=False):
-        p1 = B(*ring_game[0])[:2]
-        p2 = B(*ring_game[1])[:2]
+    # ---- helpers for the perimeter ranges
+    def strip_building(pts_game, height, roof_mat="CanteraDark"):
+        ring = [B(gx, gz)[:2] for gx, gz in pts_game]
+        c.ring_walls("CanteraRosa", ring, -0.4, height)
+        ccx = sum(p[0] for p in ring) / len(ring)
+        ccy = sum(p[1] for p in ring) / len(ring)
+        top_in = [(ccx + (x - ccx) * 0.94, ccy + (y - ccy) * 0.94) for x, y in ring]
+        c.triangulated(roof_mat, [top_in], height + 0.02)
+        c.ring_walls("CanteraRosa", top_in, height, height + 0.55, flip=True)
+        return ring, (ccx, ccy)
+
+    def edge_windows(edge_game, count, z0, z1, centroid_bl, balcony=False):
+        p1 = B(*edge_game[0])[:2]
+        p2 = B(*edge_game[1])[:2]
         yaw = math.atan2(p2[1] - p1[1], p2[0] - p1[0])
         for i in range(count):
             t = (i + 0.5) / count
             wx = p1[0] + (p2[0] - p1[0]) * t
             wy = p1[1] + (p2[1] - p1[1]) * t
-            # outward normal (away from overall centroid at origin-ish): use ring centroid
-            c.box(mat, (wx, wy, (z0 + z1) / 2), (0.22, 1.5, z1 - z0), rot_z=yaw + math.pi / 2)
+            c.box("GlassDark", (wx, wy, (z0 + z1) / 2), (0.22, 1.5, z1 - z0), rot_z=yaw + math.pi / 2)
             if balcony:
                 nx, ny = -math.sin(yaw), math.cos(yaw)
-                if nx * wx + ny * wy < 0:
+                if nx * (wx - centroid_bl[0]) + ny * (wy - centroid_bl[1]) < 0:
                     nx, ny = -nx, -ny
                 c.box("CanteraLight", (wx + nx * 0.45, wy + ny * 0.45, z0 - 0.12), (1.9, 0.85, 0.16), rot_z=yaw)
                 c.box("IronDark", (wx + nx * 0.82, wy + ny * 0.82, z0 + 0.42), (1.9, 0.07, 0.85), rot_z=yaw)
 
-    edge_windows([(-429, 153), (-427, 240)], 6, 5.9, 7.7, balcony=True)
-    edge_windows([(-429, 153), (-427, 240)], 6, 2.0, 3.5)
-    # CURIA DIOCESANA gold plaque on the west face
-    _p1 = B(-429, 153)[:2]
-    _p2 = B(-427, 240)[:2]
-    _my = (_p1[1] + _p2[1]) / 2
-    _mx = (_p1[0] + _p2[0]) / 2
+    # ---- North range (Curia) west of the portico along Reforma
+    nring, ncen = strip_building(NORTH_CURIA, 9.0)
+    edge_windows([(-428, 258), (-395, 242)], 4, 5.9, 7.7, ncen, balcony=True)
+    edge_windows([(-428, 258), (-395, 242)], 4, 2.0, 3.5, ncen)
+    _p1 = B(-428, 258)[:2]
+    _p2 = B(-395, 242)[:2]
+    _mx, _my = (_p1[0] + _p2[0]) / 2, (_p1[1] + _p2[1]) / 2
     _yaw = math.atan2(_p2[1] - _p1[1], _p2[0] - _p1[0])
-    c.box("PlaqueCuria", (_mx - 0.18, _my, 7.4), (0.16, 11.0, 2.0), rot_z=_yaw)
+    _nx, _ny = -math.sin(_yaw), math.cos(_yaw)
+    if _nx * (_mx - ncen[0]) + _ny * (_my - ncen[1]) < 0:
+        _nx, _ny = -_nx, -_ny
+    c.box("PlaqueCuria", (_mx + _nx * 0.18, _my + _ny * 0.18, 7.4), (0.16, 11.0, 2.0), rot_z=_yaw)
 
-    # Serra statue terrace + bronze Fray Junípero Serra (cross + staff) facing Reforma
-    sx_, sy_, _ = B(-407, 236)
-    syaw = math.radians(100)  # facing west-northwest toward Reforma
+    # Serra statue: terrace at the Curia strip SE end, NW of the portico
+    # corner, facing NW toward Reforma (clear of every road ribbon)
+    sx_, sy_, _ = B(-402, 235)
+    syaw = math.radians(135)
     c.box("CanteraLight", (sx_, sy_, 0.18), (4.6, 3.8, 0.36), rot_z=syaw)
     c.box("CanteraDark", (sx_, sy_, 0.52), (1.7, 1.3, 0.35), rot_z=syaw)
+
     def local(off_fwd, off_side, z):
         return (sx_ + math.cos(syaw) * off_fwd - math.sin(syaw) * off_side,
                 sy_ + math.sin(syaw) * off_fwd + math.cos(syaw) * off_side, z)
-    c.cyl("Bronze", local(0, 0, 1.45), 0.46, 1.6, segments=10, radius_top=0.34, rot_z=syaw)  # habit skirt
-    c.cyl("Bronze", local(0, 0, 2.55), 0.32, 0.85, segments=10, radius_top=0.30, rot_z=syaw)  # torso
-    c.sphere("Bronze", local(0, 0, 2.98), (0.42, 0.30, 0.24), rot_z=syaw)                      # shoulders/cape
-    c.sphere("Bronze", local(0.03, 0, 3.28), (0.19, 0.19, 0.22), rot_z=syaw)                   # head
-    c.cyl("Bronze", local(0.55, 0.38, 3.35), 0.085, 1.05, segments=8, rot_y=-0.95, rot_z=syaw)  # raised right arm
-    c.box("Bronze", local(0.95, 0.62, 4.05), (0.09, 0.09, 1.35), rot_z=syaw)                    # cross upright
-    c.box("Bronze", local(0.95, 0.62, 4.35), (0.09, 0.62, 0.09), rot_z=syaw)                    # cross bar
-    c.cyl("Bronze", local(0.15, -0.48, 2.0), 0.045, 2.3, segments=6, rot_y=0.18, rot_z=syaw)    # staff
+    c.cyl("Bronze", local(0, 0, 1.45), 0.46, 1.6, segments=10, radius_top=0.34, rot_z=syaw)
+    c.cyl("Bronze", local(0, 0, 2.55), 0.32, 0.85, segments=10, radius_top=0.30, rot_z=syaw)
+    c.sphere("Bronze", local(0, 0, 2.98), (0.42, 0.30, 0.24), rot_z=syaw)
+    c.sphere("Bronze", local(0.03, 0, 3.28), (0.19, 0.19, 0.22), rot_z=syaw)
+    c.cyl("Bronze", local(0.55, 0.38, 3.35), 0.085, 1.05, segments=8, rot_y=-0.95, rot_z=syaw)
+    c.box("Bronze", local(0.95, 0.62, 4.05), (0.09, 0.09, 1.35), rot_z=syaw)
+    c.box("Bronze", local(0.95, 0.62, 4.35), (0.09, 0.62, 0.09), rot_z=syaw)
+    c.cyl("Bronze", local(0.15, -0.48, 2.0), 0.045, 2.3, segments=6, rot_y=0.18, rot_z=syaw)
 
-    # Atrio fence where the wing was shortened (keeps the street corner tidy
-    # without crossing Calle Reforma): low pink wall + planter cube
-    _aw1 = B(-409, 240)
-    _aw2 = B(-411, 266)
-    _amx, _amy = (_aw1[0] + _aw2[0]) / 2, (_aw1[1] + _aw2[1]) / 2
-    _ayaw = math.atan2(_aw2[1] - _aw1[1], _aw2[0] - _aw1[0])
-    c.box("CanteraRosa", (_amx, _amy, 0.55), (27.0, 0.45, 1.1), rot_z=_ayaw)
-    _apx, _apy, _ = B(-418, 256)
-    c.box("IronDark", (_apx, _apy, 0.55), (1.5, 1.5, 1.1))
-    c.sphere("Hedge", (_apx, _apy, 1.65), (0.95, 0.95, 0.85))
+    # planter cube with topiary on the forecourt by the Serra terrace
+    _ppx, _ppy, _ = B(-422, 255)
+    c.box("IronDark", (_ppx, _ppy, 0.55), (1.5, 1.5, 1.1))
+    c.sphere("Hedge", (_ppx, _ppy, 1.65), (0.95, 0.95, 0.85))
 
-    # planter cubes with topiary along the Reforma frontage (per exterior.jpg)
-    for gx, gz in ((-431, 196), (-431, 255)):
-        px_, py_, _ = B(gx, gz)
-        c.box("IronDark", (px_, py_, 0.55), (1.5, 1.5, 1.1))
-        c.sphere("Hedge", (px_, py_, 1.65), (0.95, 0.95, 0.85))
+    # ---- West range (Conservatorio) along Calle Vergara Sur
+    wring, wcen = strip_building(WEST_VERGARA, 9.5)
+    edge_windows([(-426.1, 258.0), (-394.2, 315.4)], 5, 6.2, 8.0, wcen, balcony=True)
+    edge_windows([(-394.2, 315.4), (-366.5, 360.0)], 3, 6.2, 8.0, wcen, balcony=True)
+    edge_windows([(-426.1, 258.0), (-394.2, 315.4)], 5, 2.2, 3.8, wcen)
+    edge_windows([(-394.2, 315.4), (-366.5, 360.0)], 3, 2.2, 3.8, wcen)
 
-    # ---- Vergara wing (Conservatory): east frontage on Josefa Vergara
-    vw_pts = [[-352, 308], [-314, 311], [-315, 352], [-350, 350]]
-    vw = [B(gx, gz)[:2] for gx, gz in vw_pts]
-    c.ring_walls("CanteraRosa", vw, -0.4, 9.5)
-    vw_cx = sum(p[0] for p in vw) / 4
-    vw_cy = sum(p[1] for p in vw) / 4
-    vw_in = [(vw_cx + (x - vw_cx) * 0.94, vw_cy + (y - vw_cy) * 0.94) for x, y in vw]
-    c.triangulated("CanteraDark", [vw_in], 9.52)
-    c.ring_walls("CanteraRosa", vw_in, 9.5, 10.05, flip=True)
-    edge_windows([(-314, 311), (-315, 352)], 4, 6.2, 8.0, balcony=True)
-    edge_windows([(-314, 311), (-315, 352)], 4, 2.2, 3.8)
-    # entrance portal on the east face + stairs down to the terrace
-    ex_, ey_, _ = B(-315, 329)
-    c.box("CanteraLight", (ex_, ey_, 2.6), (0.35, 4.6, 3.4))
-    c.box("WoodDark", (ex_ + 0.12, ey_, 2.2), (0.3, 2.6, 2.9))
-    c.box("PlaqueCons", (ex_ + 0.22, ey_, 5.1), (0.18, 6.4, 1.5))
+    # Entrance portal on the Vergara face + stairs down to the sidewalk
+    _fx, _fy, _ = B(-393, 317)
+    _fwd = (-0.85, -0.53)
+    _fyaw = math.atan2(_fwd[1], _fwd[0])
+    c.box("CanteraLight", (_fx + _fwd[0] * 0.10, _fy + _fwd[1] * 0.10, 2.6), (0.35, 4.6, 3.4), rot_z=_fyaw)
+    c.box("WoodDark", (_fx + _fwd[0] * 0.22, _fy + _fwd[1] * 0.22, 2.2), (0.3, 2.6, 2.9), rot_z=_fyaw)
+    c.box("PlaqueCons", (_fx + _fwd[0] * 0.30, _fy + _fwd[1] * 0.30, 5.1), (0.18, 6.4, 1.5), rot_z=_fyaw)
     for si in range(5):
         top = 1.35 - 0.27 * si
-        c.box("CanteraLight", (ex_ + 0.55 + si * 0.55, ey_, top / 2 - 0.25), (0.62, 4.4, top + 0.5))
-    # Loarca statue on the terrace tight against the entrance stairs (north
-    # flank of the stair landing, touching the east facade — aligned with
-    # the door, same side of the street)
-    lx_, ly_, _ = B(-312, 323)
-    c.box("CanteraLight", (lx_, ly_, 0.18), (3.8, 3.2, 0.36))
-    c.box("CanteraDark", (lx_, ly_, 0.85), (1.5, 1.1, 1.0))
-    c.cyl("Bronze", (lx_, ly_, 1.85), 0.30, 1.05, segments=10)                    # legs/torso suit
-    c.cyl("Bronze", (lx_, ly_, 2.55), 0.33, 0.85, segments=10, radius_top=0.34)   # chest
-    c.sphere("Bronze", (lx_, ly_, 3.02), (0.20, 0.20, 0.23))                      # head
-    c.box("Bronze", (lx_ + 0.30, ly_, 2.35), (0.16, 0.5, 0.65), rot_y=-0.25)       # arm holding book
-    c.box("WoodDark", (lx_ + 0.42, ly_, 2.2), (0.10, 0.42, 0.55), rot_y=-0.25)     # book
-    c.box("Bronze", (lx_ - 0.38, ly_, 2.3), (0.15, 0.15, 0.85), rot_y=0.18)        # other arm
+        c.box("CanteraLight", (_fx + _fwd[0] * (0.55 + si * 0.55), _fy + _fwd[1] * (0.55 + si * 0.55), top / 2 - 0.25),
+              (0.62, 4.4, top + 0.5), rot_z=_fyaw)
 
-    # Josefa Vergara statue at the Reforma x Vergara corner (set west of the
-    # street ribbon edge so the plinth reads on the temple corner, not on the road)
-    jx_, jy_, _ = B(-366, 234)
+    # Loarca statue on the terrace tight against the entrance (west of facade,
+    # east of the Vergara ribbon), facing the street
+    lx_, ly_, _ = B(-396, 317)
+    c.box("CanteraLight", (lx_, ly_, 0.18), (3.8, 3.2, 0.36), rot_z=_fyaw)
+    c.box("CanteraDark", (lx_, ly_, 0.85), (1.5, 1.1, 1.0), rot_z=_fyaw)
+    c.cyl("Bronze", (lx_, ly_, 1.85), 0.30, 1.05, segments=10)
+    c.cyl("Bronze", (lx_, ly_, 2.55), 0.33, 0.85, segments=10, radius_top=0.34)
+    c.sphere("Bronze", (lx_, ly_, 3.02), (0.20, 0.20, 0.23))
+    c.box("Bronze", (lx_ - 0.42, ly_, 2.35), (0.16, 0.5, 0.65), rot_y=0.25)
+    c.box("WoodDark", (lx_ - 0.55, ly_, 2.2), (0.10, 0.42, 0.55), rot_y=0.25)
+    c.box("Bronze", (lx_ + 0.38, ly_, 2.3), (0.15, 0.15, 0.85), rot_y=-0.18)
+
+    # Josefa Vergara statue at the Reforma x Vergara corner, off the ribbons
+    jx_, jy_, _ = B(-431, 246)
     c.box("CanteraDark", (jx_, jy_, 0.65), (1.9, 1.9, 1.3))
     c.box("CanteraLight", (jx_, jy_, 1.38), (2.1, 2.1, 0.18))
-    c.cyl("Bronze", (jx_, jy_, 2.05), 0.52, 1.15, segments=10, radius_top=0.30)    # dress
-    c.cyl("Bronze", (jx_, jy_, 2.85), 0.27, 0.7, segments=10, radius_top=0.25)     # torso
-    c.sphere("Bronze", (jx_, jy_, 3.35), (0.19, 0.19, 0.21))                       # head
-    c.sphere("Bronze", (jx_ - 0.06, jy_ + 0.10, 3.48), (0.11, 0.11, 0.11))         # bun
-    c.box("Bronze", (jx_ + 0.22, jy_ - 0.28, 2.62), (0.14, 0.42, 0.16), rot_x=0.4)  # arms + book
+    c.cyl("Bronze", (jx_, jy_, 2.05), 0.52, 1.15, segments=10, radius_top=0.30)
+    c.cyl("Bronze", (jx_, jy_, 2.85), 0.27, 0.7, segments=10, radius_top=0.25)
+    c.sphere("Bronze", (jx_, jy_, 3.35), (0.19, 0.19, 0.21))
+    c.sphere("Bronze", (jx_ - 0.06, jy_ + 0.10, 3.48), (0.11, 0.11, 0.11))
+    c.box("Bronze", (jx_ + 0.22, jy_ - 0.28, 2.62), (0.14, 0.42, 0.16), rot_x=0.4)
     c.box("WoodDark", (jx_ + 0.24, jy_ - 0.40, 2.55), (0.34, 0.08, 0.44), rot_x=0.4)
 
     objs = c.build(mats, "Teresitas")

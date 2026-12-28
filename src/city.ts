@@ -915,12 +915,14 @@ function buildBuildingsMeshes(
     return false
   }
   // Teresitas hero suppression polygons (temple relation 12938994 outer, portico
-  // escalinata strip, Reforma/Curia wing strip, Vergara/Conservatorio strip)
+  // escalinata strip, north Curia strip along Reforma, west Conservatorio strip
+  // along Calle Vergara Sur — the real block-perimeter distribution; the old
+  // SE-quad Vergara strip was removed so the east cloister ranges render again)
   const TERESITAS_POLYS: Vec2[][] = [
     [[-402.4, 251.3], [-389.8, 281.5], [-386.0, 291.0], [-370.4, 284.7], [-386.8, 245.6]],
     [[-386.7, 238.7], [-408.3, 246.6], [-405.8, 253.2], [-384.3, 245.2]],
-    [[-429, 153], [-410, 157], [-409, 267], [-427, 269]],
-    [[-352, 308], [-314, 311], [-315, 352], [-350, 350]]
+    [[-428, 258], [-395, 242], [-396, 256], [-428, 270]],
+    [[-352.4, 360], [-383.9, 309.3], [-412.3, 258], [-426.1, 258], [-394.2, 315.4], [-366.5, 360]]
   ]
   // Puerta La Victoria mall footprint (OSM b[831] outer, game metres)
   const PUERTA_OUTER: Vec2[] = [
@@ -2895,8 +2897,8 @@ function buildHistoricLandmarks(
   for (const poly of [
     [[-402.4, 251.3], [-389.8, 281.5], [-386.0, 291.0], [-370.4, 284.7], [-386.8, 245.6]] as Vec2[],
     [[-386.7, 238.7], [-408.3, 246.6], [-405.8, 253.2], [-384.3, 245.2]] as Vec2[],
-    [[-429, 153], [-410, 157], [-409, 238], [-427, 240]] as Vec2[],
-    [[-352, 308], [-314, 311], [-315, 352], [-350, 350]] as Vec2[]
+    [[-428, 258], [-395, 242], [-396, 256], [-428, 270]] as Vec2[],
+    [[-352.4, 360], [-383.9, 309.3], [-412.3, 258], [-426.1, 258], [-394.2, 315.4], [-366.5, 360]] as Vec2[]
   ]) {
     let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity
     for (const [px, pz] of poly) {
@@ -2907,9 +2909,9 @@ function buildHistoricLandmarks(
     }
     colliders.push({ kind: 'poly', pts: poly, minX, maxX, minZ, maxZ })
   }
-  addCircleCollider(-407, 236, 2.6)
-  addCircleCollider(-312, 323, 2.4)
-  addCircleCollider(-366, 234, 2.2)
+  addCircleCollider(-402, 235, 2.2)
+  addCircleCollider(-396, 317, 2.4)
+  addCircleCollider(-431, 246, 2.2)
 
   // 3c. Puerta La Victoria mall — HD-first PBR Blender hero (two retail wings
   // over the b[831] footprint split by the curved pedestrian track, north +
