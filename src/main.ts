@@ -767,6 +767,13 @@ async function init() {
       z: 147,
       yaw: yawTo(36, 5) // Calle Juárez west of the plaza, facing the ojo-de-agua fountain
     },
+    teatro: {
+      id: 'teatro',
+      label: 'Teatro de la República · Juárez y Peralta',
+      x: -842,
+      z: -152,
+      yaw: yawTo(31, 7) // Calle Benito Juárez facing the ochavo corner facade
+    },
     'puerta-victoria': {
       id: 'puerta-victoria',
       label: 'Puerta La Victoria · Av. Constituyentes',

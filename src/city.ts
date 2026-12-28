@@ -950,6 +950,21 @@ function buildBuildingsMeshes(
     }
     return false
   }
+  // Teatro de la República hero footprint (OSM way 304920474 = game b[39] outer)
+  const TEATRO_OUTER: Vec2[] = [
+    [-822.1, -155.2], [-797.1, -163.5], [-787.9, -136.3], [-821.0, -125.2], [-827.4, -144.3]
+  ]
+  const intersectsTeatro = (pts: Vec2[], cx: number, cz: number, minX: number, maxX: number, minZ: number, maxZ: number): boolean => {
+    if (maxX < -827.4 || minX > -787.9 || maxZ < -163.5 || minZ > -125.2) return false
+    if (pointInPolygon(cx, cz, TEATRO_OUTER)) return true
+    for (const [px, pz] of pts) {
+      if (pointInPolygon(px, pz, TEATRO_OUTER)) return true
+    }
+    for (const [px, pz] of TEATRO_OUTER) {
+      if (pointInPolygon(px, pz, pts)) return true
+    }
+    return false
+  }
   const intersectsHeroPoly = (pts: Vec2[], cx: number, cz: number, minX: number, maxX: number, minZ: number, maxZ: number): boolean => {
     if (maxX < -429 || minX > -314 || maxZ < 153 || minZ > 352) return false
     for (const poly of TERESITAS_POLYS) {
@@ -1007,7 +1022,7 @@ function buildBuildingsMeshes(
       // Templo de la Cruz -> b[821]/b[822]; Catedral -> b[5]; Santa Rosa PBR hero -> b[7];
       // San Francisco (Jardín Zenea hero) -> b[5365] (its whole complex is also
       // suppressed by the exact SF_TEMPLE_OUTER polygon test below)
-      if (entry.srcIdx === 821 || entry.srcIdx === 822 || entry.srcIdx === 5 || entry.srcIdx === 7 || entry.srcIdx === 5365 || entry.srcIdx === 831) continue
+      if (entry.srcIdx === 821 || entry.srcIdx === 822 || entry.srcIdx === 5 || entry.srcIdx === 7 || entry.srcIdx === 5365 || entry.srcIdx === 831 || entry.srcIdx === 39) continue
       // Exclude raw duplicate OSM boxes inside Distrito Alameda superblock (replaced by real Blender GLBs + annex)
       {
         const daCos = Math.cos(0.362)
@@ -1035,6 +1050,7 @@ function buildBuildingsMeshes(
     // Puerta La Victoria mall hero footprint (OSM b[831] outer polygon; the
     // Centro Sur pilot already excludes the mall — 0 overlaps measured)
     if (intersectsPuerta(pts, cx, cz, minX, maxX, minZ, maxZ)) continue
+    if (intersectsTeatro(pts, cx, cz, minX, maxX, minZ, maxZ)) continue
     if (intersectsHeldRects(pts, minX, maxX, minZ, maxZ)) continue
 
     // Exact 2D polygon collider (NO inflated AABB invisible walls!)
@@ -2965,6 +2981,52 @@ function buildHistoricLandmarks(
     }
     colliders.push({ kind: 'poly', pts: poly, minX, maxX, minZ, maxZ })
   }
+
+  // 3d. Teatro de la República — HD-first PBR Blender hero (first government
+  // hero of the new series): white stucco neoclassical theatre on its exact
+  // OSM footprint (way 304920474 = b[39], suppressed above by index + exact
+  // polygon), chamfered ochavo corner facade with 3 black-iron arch gates,
+  // TEATRO DE LA REPUBLICA frieze, balcony doors, niche urns, gray-cantera
+  // bands/pilasters, and the taller stage house over the east slice.
+  // Documented in TEATRO_REPUBLICA_FUENTES.md; built by
+  // scripts/blender/build_teatro.py. The generic OSM box it replaces was the
+  // previous render (no procedural fallback needed beyond a plain mass).
+  const TR_NO_CAST_SHADOW = new Set(['TeatroRep_IronDark', 'TeatroRep_GlassDark'])
+  const TR_NO_PS1_SNAP = new Set(['TeatroRep_GlassDark'])
+  const teatroHero = new THREE.Group()
+  teatroHero.name = 'hero-teatro-republica'
+  teatroHero.position.set(-811.1, sampleY(-811.1, -144.9), -144.9)
+  teatroHero.matrixAutoUpdate = false
+  teatroHero.updateMatrix()
+  void loadPbrGlb('./models/teatro_republica.glb', { cloneMaterials: false, applySnap: false })
+    .then((loaded) => {
+      loaded.scene.traverse((obj) => {
+        const mesh = obj as THREE.Mesh
+        if (mesh.isMesh) {
+          mesh.castShadow = !TR_NO_CAST_SHADOW.has(mesh.name)
+          mesh.receiveShadow = true
+          if (TR_NO_PS1_SNAP.has(mesh.name)) {
+            mesh.userData.noPs1Snap = true
+          }
+        }
+        obj.matrixAutoUpdate = false
+        obj.updateMatrix()
+      })
+      applyPs1VertexSnap(loaded.scene)
+      teatroHero.add(loaded.scene)
+    })
+    .catch(() => {
+      const fb = new THREE.Mesh(new THREE.BoxGeometry(38, 9.5, 38), paleStone)
+      fb.position.y = 4.2
+      fb.castShadow = true
+      teatroHero.add(fb)
+    })
+  group.add(teatroHero)
+  colliders.push({
+    kind: 'poly',
+    pts: [[-822.1, -155.2], [-797.1, -163.5], [-787.9, -136.3], [-821.0, -125.2], [-827.4, -144.3]],
+    minX: -827.4, maxX: -787.9, minZ: -163.5, maxZ: -125.2
+  })
 
   // 4. Catedral de Querétaro (San Felipe Neri)
   addChurch(lm.catedral[0], lm.catedral[1], { naveW: 15, naveL: 28, towerH: 24, domeColor: tileDomeMat, rot: 0.05 })
