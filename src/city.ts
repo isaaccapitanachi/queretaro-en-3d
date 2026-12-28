@@ -922,6 +922,25 @@ function buildBuildingsMeshes(
     [[-429, 153], [-410, 157], [-409, 267], [-427, 269]],
     [[-352, 308], [-314, 311], [-315, 352], [-350, 350]]
   ]
+  // Puerta La Victoria mall footprint (OSM b[831] outer, game metres)
+  const PUERTA_OUTER: Vec2[] = [
+    [314.9, 753.4], [316.4, 765.8], [307.4, 767.0], [333.8, 974.5], [392.3, 967.1],
+    [399.8, 963.8], [405.7, 962.7], [411.5, 993.8], [446.6, 987.4], [456.2, 980.9],
+    [465.9, 949.5], [467.7, 943.8], [473.7, 912.3], [471.4, 894.8], [470.5, 888.0],
+    [469.5, 877.9], [461.3, 845.6], [446.4, 813.9], [436.8, 793.6], [417.1, 782.0],
+    [372.0, 777.7], [350.9, 774.6], [341.6, 766.0]
+  ]
+  const intersectsPuerta = (pts: Vec2[], cx: number, cz: number, minX: number, maxX: number, minZ: number, maxZ: number): boolean => {
+    if (maxX < 307.4 || minX > 473.7 || maxZ < 753.4 || minZ > 993.8) return false
+    if (pointInPolygon(cx, cz, PUERTA_OUTER)) return true
+    for (const [px, pz] of pts) {
+      if (pointInPolygon(px, pz, PUERTA_OUTER)) return true
+    }
+    for (const [px, pz] of PUERTA_OUTER) {
+      if (pointInPolygon(px, pz, pts)) return true
+    }
+    return false
+  }
   const intersectsHeroPoly = (pts: Vec2[], cx: number, cz: number, minX: number, maxX: number, minZ: number, maxZ: number): boolean => {
     if (maxX < -429 || minX > -314 || maxZ < 153 || minZ > 352) return false
     for (const poly of TERESITAS_POLYS) {
@@ -979,7 +998,7 @@ function buildBuildingsMeshes(
       // Templo de la Cruz -> b[821]/b[822]; Catedral -> b[5]; Santa Rosa PBR hero -> b[7];
       // San Francisco (Jardín Zenea hero) -> b[5365] (its whole complex is also
       // suppressed by the exact SF_TEMPLE_OUTER polygon test below)
-      if (entry.srcIdx === 821 || entry.srcIdx === 822 || entry.srcIdx === 5 || entry.srcIdx === 7 || entry.srcIdx === 5365) continue
+      if (entry.srcIdx === 821 || entry.srcIdx === 822 || entry.srcIdx === 5 || entry.srcIdx === 7 || entry.srcIdx === 5365 || entry.srcIdx === 831) continue
       // Exclude raw duplicate OSM boxes inside Distrito Alameda superblock (replaced by real Blender GLBs + annex)
       {
         const daCos = Math.cos(0.362)
@@ -1004,6 +1023,9 @@ function buildBuildingsMeshes(
     // see TERESITAS_CONSERVATORIO_FUENTES.md §4 — cloister interiors behind the
     // frontage wings stay rendered, b[84] was clipped in queretaro.json)
     if (intersectsHeroPoly(pts, cx, cz, minX, maxX, minZ, maxZ)) continue
+    // Puerta La Victoria mall hero footprint (OSM b[831] outer polygon; the
+    // Centro Sur pilot already excludes the mall — 0 overlaps measured)
+    if (intersectsPuerta(pts, cx, cz, minX, maxX, minZ, maxZ)) continue
     if (intersectsHeldRects(pts, minX, maxX, minZ, maxZ)) continue
 
     // Exact 2D polygon collider (NO inflated AABB invisible walls!)
@@ -2881,6 +2903,59 @@ function buildHistoricLandmarks(
   addCircleCollider(-407, 236, 2.6)
   addCircleCollider(-308, 329, 2.4)
   addCircleCollider(-360, 240, 2.2)
+
+  // 3c. Puerta La Victoria mall — HD-first PBR Blender hero (two retail wings
+  // over the b[831] footprint split by the curved pedestrian track, north +
+  // south elliptical lonarias on branched masts, mid-track hypar sail,
+  // track terraces with glass railings, east-wing photovoltaic roof). The
+  // mall polygon is suppressed exactly in the entry loop above
+  // (PUERTA_OUTER + srcIdx 831); Centro Sur pilot already excluded it.
+  // Documented in PUERTA_VICTORIA_FUENTES.md; built by
+  // scripts/blender/build_puerta_victoria.py.
+  const PV_NO_CAST_SHADOW = new Set(['PuertaVic_GlassDark', 'PuertaVic_GlassLight', 'PuertaVic_BlueSlot', 'PuertaVic_SailWhite'])
+  const PV_NO_PS1_SNAP = new Set(['PuertaVic_GlassLight', 'PuertaVic_BlueSlot'])
+  const puertaVictoriaHero = new THREE.Group()
+  puertaVictoriaHero.name = 'hero-puerta-la-victoria'
+  puertaVictoriaHero.position.set(410.0, sampleY(410.0, 875.5), 875.5)
+  puertaVictoriaHero.matrixAutoUpdate = false
+  puertaVictoriaHero.updateMatrix()
+  void loadPbrGlb('./models/puerta_victoria.glb', { cloneMaterials: false, applySnap: false })
+    .then((loaded) => {
+      loaded.scene.traverse((obj) => {
+        const mesh = obj as THREE.Mesh
+        if (mesh.isMesh) {
+          mesh.castShadow = !PV_NO_CAST_SHADOW.has(mesh.name)
+          mesh.receiveShadow = true
+          if (PV_NO_PS1_SNAP.has(mesh.name)) {
+            mesh.userData.noPs1Snap = true
+          }
+        }
+        obj.matrixAutoUpdate = false
+        obj.updateMatrix()
+      })
+      applyPs1VertexSnap(loaded.scene)
+      puertaVictoriaHero.add(loaded.scene)
+    })
+    .catch(() => {
+      const fb = new THREE.Mesh(new THREE.BoxGeometry(150, 12, 220), paleStone)
+      fb.position.y = 5.0
+      fb.castShadow = true
+      puertaVictoriaHero.add(fb)
+    })
+  group.add(puertaVictoriaHero)
+  for (const poly of [
+    [[316.4, 765.8], [307.4, 767.0], [333.8, 974.5], [392.3, 967.1], [399.8, 963.8], [405.7, 962.7], [411.5, 993.8], [417.4, 992.7], [417.2, 992.0], [408.6, 946.1], [395.8, 926.1], [375.9, 897.2], [375.4, 896.3], [374.9, 895.3], [374.5, 894.2], [374.2, 893.1], [361.2, 827.1], [361.1, 826.5], [355.1, 783.5], [355.0, 782.4], [355.0, 781.2], [355.5, 775.3], [350.9, 774.6], [341.6, 766.0], [314.9, 753.4]] as Vec2[],
+    [[446.6, 987.4], [456.2, 980.9], [465.9, 949.5], [467.7, 943.8], [473.7, 912.3], [471.4, 894.8], [470.5, 888.0], [469.5, 877.9], [461.3, 845.6], [446.4, 813.9], [436.8, 793.6], [417.1, 782.0], [377.3, 778.2], [377.1, 781.6], [382.9, 823.2], [395.4, 886.6], [414.1, 913.8], [414.3, 914.1], [428.3, 936.1], [428.8, 937.0], [429.2, 938.0], [429.6, 939.0], [429.8, 940.0], [438.8, 988.0], [438.9, 988.8]] as Vec2[]
+  ]) {
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity
+    for (const [px, pz] of poly) {
+      if (px < minX) minX = px
+      if (px > maxX) maxX = px
+      if (pz < minZ) minZ = pz
+      if (pz > maxZ) maxZ = pz
+    }
+    colliders.push({ kind: 'poly', pts: poly, minX, maxX, minZ, maxZ })
+  }
 
   // 4. Catedral de Querétaro (San Felipe Neri)
   addChurch(lm.catedral[0], lm.catedral[1], { naveW: 15, naveL: 28, towerH: 24, domeColor: tileDomeMat, rot: 0.05 })
