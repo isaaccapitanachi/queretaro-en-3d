@@ -1019,6 +1019,25 @@ function buildBuildingsMeshes(
     }
     return false
   }
+  // Templo de San Agustín hero footprint (hand-delineated on the Esri z18
+  // game grid — no OSM way exists for this temple, only node 2376121472;
+  // filled polygon, 1,702 m²; 0.94 m² documented street-line graze)
+  const SA_OUTER: Vec2[] = [
+    [-870, 256], [-870, 240], [-870, 231], [-885, 230], [-887, 239], [-897, 238],
+    [-899, 231], [-917, 232], [-918, 240], [-944, 241], [-950, 248], [-946, 257],
+    [-920, 259], [-895, 258]
+  ]
+  const intersectsSanAgustin = (pts: Vec2[], cx: number, cz: number, minX: number, maxX: number, minZ: number, maxZ: number): boolean => {
+    if (maxX < -950 || minX > -870 || maxZ < 230 || minZ > 259) return false
+    if (pointInPolygon(cx, cz, SA_OUTER)) return true
+    for (const [px, pz] of pts) {
+      if (pointInPolygon(px, pz, SA_OUTER)) return true
+    }
+    for (const [px, pz] of SA_OUTER) {
+      if (pointInPolygon(px, pz, pts)) return true
+    }
+    return false
+  }
   const intersectsHeroPoly = (pts: Vec2[], cx: number, cz: number, minX: number, maxX: number, minZ: number, maxZ: number): boolean => {
     if (maxX < -429 || minX > -314 || maxZ < 153 || minZ > 352) return false
     for (const poly of TERESITAS_POLYS) {
@@ -1108,6 +1127,7 @@ function buildBuildingsMeshes(
     if (intersectsMuseo(pts, cx, cz, minX, maxX, minZ, maxZ)) continue
     if (intersectsPalacio(pts, cx, cz, minX, maxX, minZ, maxZ)) continue
     if (intersectsSantaClara(pts, cx, cz, minX, maxX, minZ, maxZ)) continue
+    if (intersectsSanAgustin(pts, cx, cz, minX, maxX, minZ, maxZ)) continue
     if (intersectsHeldRects(pts, minX, maxX, minZ, maxZ)) continue
 
     // Exact 2D polygon collider (NO inflated AABB invisible walls!)
@@ -3226,6 +3246,55 @@ function buildHistoricLandmarks(
     kind: 'circle',
     x: -925.5, z: 111.8, r: 3.4,
     minX: -929.0, maxX: -922.1, minZ: 108.4, maxZ: 115.2
+  })
+
+  // 3h. Templo y Exconvento de San Agustín — HD-first PBR Blender hero over
+  // the hand-delineated temple polygon (no OSM way exists; only node
+  // 2376121472): ashlar nave E–W along Pino Suárez, three-body salomonic
+  // facade retablo to the east with atrio steps, unfinished tower (first
+  // body only) at the NE corner, greca-tile dome with angel pinnacles,
+  // south side portal. Pilot cp[768]/cp[836] clipped in JSON against the
+  // polygon (south strip of cp768 kept as an appended entry so indices do
+  // not shift), cp[835] removed (only a 2.3 m² speck remained outside);
+  // DENUE TIKUA SUR-ESTE removed (host b[5006] inside the hero). Cloister
+  // and curate house north of the temple stay rendered. Documented in
+  // SAN_AGUSTIN_FUENTES.md; built by scripts/blender/build_san_agustin.py
+  // (+ build_iglesias_textures.py).
+  const SA_NO_CAST_SHADOW = new Set(['SanAgustin_GlassDark'])
+  const SA_NO_PS1_SNAP = new Set(['SanAgustin_GlassDark'])
+  const sanAgustinHero = new THREE.Group()
+  sanAgustinHero.name = 'hero-san-agustin'
+  sanAgustinHero.position.set(-904.9, sampleY(-904.9, 242.9), 242.9)
+  sanAgustinHero.matrixAutoUpdate = false
+  sanAgustinHero.updateMatrix()
+  void loadPbrGlb('./models/san_agustin.glb', { cloneMaterials: false, applySnap: false })
+    .then((loaded) => {
+      loaded.scene.traverse((obj) => {
+        const mesh = obj as THREE.Mesh
+        if (mesh.isMesh) {
+          mesh.castShadow = !SA_NO_CAST_SHADOW.has(mesh.name)
+          mesh.receiveShadow = true
+          if (SA_NO_PS1_SNAP.has(mesh.name)) {
+            mesh.userData.noPs1Snap = true
+          }
+        }
+        obj.matrixAutoUpdate = false
+        obj.updateMatrix()
+      })
+      applyPs1VertexSnap(loaded.scene)
+      sanAgustinHero.add(loaded.scene)
+    })
+    .catch(() => {
+      const fb = new THREE.Mesh(new THREE.BoxGeometry(72, 14, 26), paleStone)
+      fb.position.y = 6.5
+      fb.castShadow = true
+      sanAgustinHero.add(fb)
+    })
+  group.add(sanAgustinHero)
+  colliders.push({
+    kind: 'poly',
+    pts: [[-870, 256], [-870, 240], [-870, 231], [-885, 230], [-887, 239], [-897, 238], [-899, 231], [-917, 232], [-918, 240], [-944, 241], [-950, 248], [-946, 257], [-920, 259], [-895, 258]],
+    minX: -950, maxX: -870, minZ: 230, maxZ: 259
   })
 
   // 4. Catedral de Querétaro (San Felipe Neri) — HD-first PBR Blender hero

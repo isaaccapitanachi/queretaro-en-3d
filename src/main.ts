@@ -774,6 +774,13 @@ async function init() {
       z: 108,
       yaw: yawTo(-10, 2) // Calle Allende east of the temple, facing the east portal + Fuente de Neptuno
     },
+    'san-agustin': {
+      id: 'san-agustin',
+      label: 'San Agustín · Pino Suárez y Allende',
+      x: -856,
+      z: 252,
+      yaw: yawTo(-10, -3) // Calle Pino Suárez east of the temple, facing the facade retablo
+    },
     constitucion: {
       id: 'constitucion',
       label: 'Plaza Constitución · Fuente danzante',
