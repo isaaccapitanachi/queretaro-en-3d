@@ -1001,6 +1001,24 @@ function buildBuildingsMeshes(
     }
     return false
   }
+  // Templo de Santa Clara hero footprint (OSM way 380472221 converted to
+  // game coords, filled; game b[4788] is only a subset of the way)
+  const SC_OUTER: Vec2[] = [
+    [-1013.2, 116.6], [-1008.5, 128.8], [-1002.7, 126.6], [-1001.6, 129.3],
+    [-990.5, 125.1], [-991.5, 122.3], [-949.5, 106.2], [-954.2, 93.9],
+    [-996.3, 110.1], [-997.1, 108.1], [-1008.2, 112.4], [-1007.5, 114.3]
+  ]
+  const intersectsSantaClara = (pts: Vec2[], cx: number, cz: number, minX: number, maxX: number, minZ: number, maxZ: number): boolean => {
+    if (maxX < -1013.2 || minX > -949.5 || maxZ < 93.9 || minZ > 129.3) return false
+    if (pointInPolygon(cx, cz, SC_OUTER)) return true
+    for (const [px, pz] of pts) {
+      if (pointInPolygon(px, pz, SC_OUTER)) return true
+    }
+    for (const [px, pz] of SC_OUTER) {
+      if (pointInPolygon(px, pz, pts)) return true
+    }
+    return false
+  }
   const intersectsHeroPoly = (pts: Vec2[], cx: number, cz: number, minX: number, maxX: number, minZ: number, maxZ: number): boolean => {
     if (maxX < -429 || minX > -314 || maxZ < 153 || minZ > 352) return false
     for (const poly of TERESITAS_POLYS) {
@@ -1089,6 +1107,7 @@ function buildBuildingsMeshes(
     if (intersectsTeatro(pts, cx, cz, minX, maxX, minZ, maxZ)) continue
     if (intersectsMuseo(pts, cx, cz, minX, maxX, minZ, maxZ)) continue
     if (intersectsPalacio(pts, cx, cz, minX, maxX, minZ, maxZ)) continue
+    if (intersectsSantaClara(pts, cx, cz, minX, maxX, minZ, maxZ)) continue
     if (intersectsHeldRects(pts, minX, maxX, minZ, maxZ)) continue
 
     // Exact 2D polygon collider (NO inflated AABB invisible walls!)
@@ -3154,6 +3173,59 @@ function buildHistoricLandmarks(
     kind: 'poly',
     pts: [[-1008.15, 212.33], [-1017.54, 183.85], [-1028.3, 185.89], [-1030.79, 173.2], [-1021.64, 171.4], [-1024.1, 163.95], [-1052.29, 174.69], [-1037.88, 221.44]],
     minX: -1052.29, maxX: -1008.15, minZ: 163.95, maxZ: 221.44
+  })
+
+  // 3g. Templo de Santa Clara (Parroquia del Sagrado Corazón) — HD-first PBR
+  // Blender hero over the full OSM way 380472221 footprint (game b[4788] is
+  // only a 170 m² subset): cream stucco nave WNW–ESE, twin cantera portals
+  // (east facade + south flank), talavera dome over the west crossing,
+  // 3-body tower with talavera cupola at the NE corner, atrio terrace and
+  // the Tresguerras Fuente de Neptuno at its landmark position. Pilot
+  // cp[715] was clipped in its JSON against the way + atrio strip (single
+  // 4,637 m² polygon remainder kept); DENUE DIGITAL SHOP MADERO removed
+  // (host b[4788] inside the hero). Documented in SANTA_CLARA_FUENTES.md;
+  // built by scripts/blender/build_santa_clara.py (+ build_iglesias_textures.py).
+  const SC_NO_CAST_SHADOW = new Set(['SantaClara_GlassDark', 'SantaClara_WaterFlat'])
+  const SC_NO_PS1_SNAP = new Set(['SantaClara_GlassDark', 'SantaClara_WaterFlat'])
+  const santaClaraHero = new THREE.Group()
+  santaClaraHero.name = 'hero-santa-clara'
+  santaClaraHero.position.set(-993.4, sampleY(-993.4, 116.1), 116.1)
+  santaClaraHero.matrixAutoUpdate = false
+  santaClaraHero.updateMatrix()
+  void loadPbrGlb('./models/santa_clara.glb', { cloneMaterials: false, applySnap: false })
+    .then((loaded) => {
+      loaded.scene.traverse((obj) => {
+        const mesh = obj as THREE.Mesh
+        if (mesh.isMesh) {
+          mesh.castShadow = !SC_NO_CAST_SHADOW.has(mesh.name)
+          mesh.receiveShadow = true
+          if (SC_NO_PS1_SNAP.has(mesh.name)) {
+            mesh.userData.noPs1Snap = true
+          }
+        }
+        obj.matrixAutoUpdate = false
+        obj.updateMatrix()
+      })
+      applyPs1VertexSnap(loaded.scene)
+      santaClaraHero.add(loaded.scene)
+    })
+    .catch(() => {
+      const fb = new THREE.Mesh(new THREE.BoxGeometry(58, 12, 30), paleStone)
+      fb.position.y = 5.5
+      fb.castShadow = true
+      fb.rotation.y = 0.25
+      santaClaraHero.add(fb)
+    })
+  group.add(santaClaraHero)
+  colliders.push({
+    kind: 'poly',
+    pts: [[-1013.2, 116.6], [-1008.5, 128.8], [-1002.7, 126.6], [-1001.6, 129.3], [-990.5, 125.1], [-991.5, 122.3], [-949.5, 106.2], [-954.2, 93.9], [-996.3, 110.1], [-997.1, 108.1], [-1008.2, 112.4], [-1007.5, 114.3]],
+    minX: -1013.2, maxX: -949.5, minZ: 93.9, maxZ: 129.3
+  })
+  colliders.push({
+    kind: 'circle',
+    x: -925.5, z: 111.8, r: 3.4,
+    minX: -929.0, maxX: -922.1, minZ: 108.4, maxZ: 115.2
   })
 
   // 4. Catedral de Querétaro (San Felipe Neri) — HD-first PBR Blender hero

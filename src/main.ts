@@ -767,6 +767,13 @@ async function init() {
       z: 224,
       yaw: yawTo(-3, -11) // street south of the atrio, facing the tezontle facade north
     },
+    'santa-clara': {
+      id: 'santa-clara',
+      label: 'Santa Clara · Allende y Madero',
+      x: -930,
+      z: 108,
+      yaw: yawTo(-10, 2) // Calle Allende east of the temple, facing the east portal + Fuente de Neptuno
+    },
     constitucion: {
       id: 'constitucion',
       label: 'Plaza Constitución · Fuente danzante',
