@@ -2909,7 +2909,7 @@ function buildHistoricLandmarks(
   }
   addCircleCollider(-407, 236, 2.6)
   addCircleCollider(-312, 323, 2.4)
-  addCircleCollider(-360, 240, 2.2)
+  addCircleCollider(-366, 234, 2.2)
 
   // 3c. Puerta La Victoria mall — HD-first PBR Blender hero (two retail wings
   // over the b[831] footprint split by the curved pedestrian track, north +
@@ -4016,6 +4016,7 @@ export function buildCity(
   group.add(foliage.group)
   alameda.bindLampMat(foliage.lampGlowMat)
   group.add(buildDistantHorizon(sampleY))
+
 
   // Fast 2D spatial hash broadphase + exact polygon/circle narrowphase (eliminates ALL invisible walls!)
   const CELL = 40

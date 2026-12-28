@@ -456,8 +456,9 @@ def build():
     c.box("WoodDark", (lx_ + 0.42, ly_, 2.2), (0.10, 0.42, 0.55), rot_y=-0.25)     # book
     c.box("Bronze", (lx_ - 0.38, ly_, 2.3), (0.15, 0.15, 0.85), rot_y=0.18)        # other arm
 
-    # Josefa Vergara statue at the Reforma x Vergara corner
-    jx_, jy_, _ = B(-360, 240)
+    # Josefa Vergara statue at the Reforma x Vergara corner (set west of the
+    # street ribbon edge so the plinth reads on the temple corner, not on the road)
+    jx_, jy_, _ = B(-366, 234)
     c.box("CanteraDark", (jx_, jy_, 0.65), (1.9, 1.9, 1.3))
     c.box("CanteraLight", (jx_, jy_, 1.38), (2.1, 2.1, 0.18))
     c.cyl("Bronze", (jx_, jy_, 2.05), 0.52, 1.15, segments=10, radius_top=0.30)    # dress
