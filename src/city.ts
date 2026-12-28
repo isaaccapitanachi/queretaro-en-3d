@@ -1019,16 +1019,15 @@ function buildBuildingsMeshes(
     }
     return false
   }
-  // Templo de San Agustín hero footprint (hand-delineated on the Esri z18
-  // game grid — no OSM way exists for this temple, only node 2376121472;
-  // filled polygon, 1,702 m²; 0.94 m² documented street-line graze)
+  // Templo de San Agustín hero footprint (FIX-ALINEACION: Catastro cp[768]
+  // south band + OSM b[5006] facade block, cloister excluded, Pino Suárez
+  // apron subtracted; ribbons 0.00 m². The first hand delineation was
+  // axis-aligned and ~15° crooked vs the street grid — superseded.)
   const SA_OUTER: Vec2[] = [
-    [-870, 256], [-870, 240], [-870, 231], [-885, 230], [-887, 239], [-897, 238],
-    [-899, 231], [-917, 232], [-918, 240], [-944, 241], [-950, 248], [-946, 257],
-    [-920, 259], [-895, 258]
+    [-870.7, 245.9], [-873.5, 231.8], [-881.0, 233.3], [-881.9, 231.4], [-890.1, 231.4], [-890.6, 238.4], [-958.2, 238.4], [-958.6, 254.9], [-957.9, 255.4], [-954.3, 254.4], [-953.1, 256.2], [-937.4, 250.7], [-936.2, 255.6], [-932.9, 255.2], [-928.7, 269.2], [-916.8, 265.4], [-914.5, 270.6], [-900.6, 265.9], [-902.3, 260.2], [-873.3, 251.8], [-873.0, 250.9], [-876.1, 246.9]
   ]
   const intersectsSanAgustin = (pts: Vec2[], cx: number, cz: number, minX: number, maxX: number, minZ: number, maxZ: number): boolean => {
-    if (maxX < -950 || minX > -870 || maxZ < 230 || minZ > 259) return false
+    if (maxX < -958.6 || minX > -870.7 || maxZ < 231.4 || minZ > 271.8) return false
     if (pointInPolygon(cx, cz, SA_OUTER)) return true
     for (const [px, pz] of pts) {
       if (pointInPolygon(px, pz, SA_OUTER)) return true
@@ -3264,7 +3263,7 @@ function buildHistoricLandmarks(
   const SA_NO_PS1_SNAP = new Set(['SanAgustin_GlassDark'])
   const sanAgustinHero = new THREE.Group()
   sanAgustinHero.name = 'hero-san-agustin'
-  sanAgustinHero.position.set(-904.9, sampleY(-904.9, 242.9), 242.9)
+  sanAgustinHero.position.set(-911.9, sampleY(-911.9, 250.6), 250.6)
   sanAgustinHero.matrixAutoUpdate = false
   sanAgustinHero.updateMatrix()
   void loadPbrGlb('./models/san_agustin.glb', { cloneMaterials: false, applySnap: false })
@@ -3293,8 +3292,8 @@ function buildHistoricLandmarks(
   group.add(sanAgustinHero)
   colliders.push({
     kind: 'poly',
-    pts: [[-870, 256], [-870, 240], [-870, 231], [-885, 230], [-887, 239], [-897, 238], [-899, 231], [-917, 232], [-918, 240], [-944, 241], [-950, 248], [-946, 257], [-920, 259], [-895, 258]],
-    minX: -950, maxX: -870, minZ: 230, maxZ: 259
+    pts: [[-870.7, 245.9], [-873.5, 231.8], [-881.0, 233.3], [-881.9, 231.4], [-890.1, 231.4], [-890.6, 238.4], [-958.2, 238.4], [-958.6, 254.9], [-957.9, 255.4], [-954.3, 254.4], [-953.1, 256.2], [-937.4, 250.7], [-936.2, 255.6], [-932.9, 255.2], [-928.7, 269.2], [-916.8, 265.4], [-914.5, 270.6], [-900.6, 265.9], [-902.3, 260.2], [-873.3, 251.8], [-873.0, 250.9], [-876.1, 246.9]],
+    minX: -958.6, maxX: -870.7, minZ: 231.4, maxZ: 271.8
   })
 
   // 4. Catedral de Querétaro (San Felipe Neri) — HD-first PBR Blender hero

@@ -76,6 +76,30 @@ lo renderizado antes de modelar. Fotos locales en `refs/iglesias/photos/`.
 - Incertidumbre: sin way OSM, los bordes se fijaron por la retícula Esri (±1–2 m) y se
   validaron contra cintas y contra cada rango renderizado (0 solapes tras limpieza).
 
+## 6. FIX-ALINEACIÓN (corrección posterior, a petición del usuario)
+
+La primera delineación (§3/§4) quedó **chueca ~15°**: se leyó como rectángulo
+alineado a los ejes de la retícula, pero el conjunto real sigue la retícula de calles
+del centro (ejes ≈161°/71°, no 180°/90°). Medido contra OSM/Esri, la huella correcta se
+reconstruyó desde datos, no a ojo:
+
+- **Huella corregida (22 vértices, 1,915 m²):** banda sur del predio catastral
+  `cp[768]` original (restaurado desde git, commit `bf577b6`) + el bloque de fachada
+  OSM `b[5006]`, excluyendo el claustro al norte (corte z=239 al poniente, z=232 en la
+  franja oriental) y el brazo poniente (x≥-958.6), menos el delantal de banqueta de
+  Pino Suárez (**0.00 m²** contra todas las cintas, escalinata incluida).
+- Cúpula reposicionada al cruce real **(-900, 252)** y torre al extremo norte de la
+  fachada **(-881, 236)** (antes (-908,248)/(-874,234) sobre la retícula equivocada).
+- Piloto Poniente reconstruido desde la base `bf577b6` (se restaura `cp[835]`) y
+  recortado contra la huella corregida: `cp[768]` 4,695 m² + franja agregada de 10 m²,
+  `cp[835]` 43 m², `cp[836]` 213 m². Origen del GLB nuevo: centroide de vértices
+  **(-911.9, 250.6)**.
+- Verificación cruzada de las otras dos iglesias de la serie (misma queja): los
+  polígonos de la Catedral (`b[5]`) y Santa Clara (way `380472221`) coinciden con
+  OSM/Esri y sus cotas GLB coinciden con la huella (∆ ≤0.3 m; Santa Clara +27.3 m en
+  x = la Fuente de Neptuno modelada fuera del templo, intencional) — sin corrección
+  geométrica necesaria ahí; el error era exclusivo de la delineación de San Agustín.
+
 ## 5. Optimización
 
 Mismo patrón de héroes: merge por material, texturas JPEG 256 px (sillar y grecas

@@ -5,8 +5,9 @@ HD-first PBR -> PS1 derived (Etapa 8+), same pattern as the other heroes:
 merged per-material collectors, packed 256px JPEG maps. Documentation,
 palette, layout and footprint audit: SAN_AGUSTIN_FUENTES.md.
 
-Footprint = hand-delineated polygon on the Esri z18 game grid (no OSM way
-exists for this temple; only node 2376121472): ashlar nave E-W along Pino
+Footprint = Catastro cp[768] south band + OSM b[5006] facade block,
+verified on the Esri z18 game grid (no OSM way exists for this temple;
+only node 2376121472) — see SAN_AGUSTIN_FUENTES.md FIX note: ashlar nave E-W along Pino
 Suarez, three-body salomonic facade retablo to the east, unfinished tower
 (first body only), greca-tile dome with angel pinnacles over the crossing,
 south side portal, atrio steps. Cloister/curate house stay rendered.
@@ -34,13 +35,15 @@ except NameError:
 OUT_GLB = ROOT / "public" / "models" / "san_agustin.glb"
 TEX_DIR = ROOT / "refs" / "san_agustin" / "tex_256"
 
-ORIGIN_X, ORIGIN_Z = -904.9, 242.9
+ORIGIN_X, ORIGIN_Z = -911.9, 250.6
 SKIRT_Z = -0.4
 WALL_H = 12.5
 
-# Hand-delineated temple polygon on the Esri z18 game grid (14 vertices,
-# 1,702 m2; validated 0.94 m2 ribbon graze, 0 overlaps after cleanup)
-OUTER = [(-870, 256), (-870, 240), (-870, 231), (-885, 230), (-887, 239), (-897, 238), (-899, 231), (-917, 232), (-918, 240), (-944, 241), (-950, 248), (-946, 257), (-920, 259), (-895, 258)]
+# Corrected footprint (FIX-ALINEACION): Catastro cp[768] south band +
+# b[5006] facade block, cloister excluded, west cut x>=-958.6, Pino Suarez
+# apron subtracted (ribbons 0.00 m2). First delineation was axis-aligned
+# and ~15 deg crooked vs the street grid — superseded (see FUENTES).
+OUTER = [(-870.7, 245.9), (-873.5, 231.8), (-881.0, 233.3), (-881.9, 231.4), (-890.1, 231.4), (-890.6, 238.4), (-958.2, 238.4), (-958.6, 254.9), (-957.9, 255.4), (-954.3, 254.4), (-953.1, 256.2), (-937.4, 250.7), (-936.2, 255.6), (-932.9, 255.2), (-928.7, 269.2), (-916.8, 265.4), (-914.5, 270.6), (-900.6, 265.9), (-902.3, 260.2), (-873.3, 251.8), (-873.0, 250.9), (-876.1, 246.9)]
 
 
 def B(gx, gz, z=0.0):
@@ -315,7 +318,7 @@ def build():
         c.box("Sillar", (wx + nx * 0.35, wy + ny * 0.35, 5.6), (1.8, 0.75, 11.2), rot_z=yaw)
 
     buttress(0, 0.04); buttress(0, 0.96)
-    buttress(10, 0.5); buttress(9, 0.3); buttress(11, 0.5); buttress(3, 0.5)
+    buttress(6, 0.5); buttress(11, 0.5); buttress(14, 0.5); buttress(19, 0.3)
 
     # Sillar-framed flank windows
     def flank_window(i, t):
@@ -325,24 +328,24 @@ def build():
         c.box("GlassDark", (wx + nx * 0.11, wy + ny * 0.11, 8.8), (1.2, 0.14, 2.4), rot_z=yaw)
 
     for t in (0.18, 0.45, 0.78):
-        flank_window(12, t)
-    flank_window(6, 0.5)
-    flank_window(3, 0.5)
+        flank_window(19, t)
+    flank_window(11, 0.5)
+    flank_window(16, 0.5)
 
     # ---- Nave roof prism (facade -> west presbytery)
     def P(gx, gz, z):
         return Vector(B(gx, gz, z))
-    a_e = P(-874.0, 248.0, WALL_H - 0.2)
-    a_w = P(-944.0, 250.0, WALL_H - 0.2)
+    a_e = P(-882.0, 244.0, WALL_H - 0.2)
+    a_w = P(-948.0, 253.0, WALL_H - 0.2)
     axis = (a_w - a_e); axis.z = 0; axis.normalize()
     perp = Vector((-axis.y, axis.x, 0.0))
-    hwN, rhN = 7.6, WALL_H + 2.6
+    hwN, rhN = 8.6, WALL_H + 2.6
     tri_e = [tuple(a_e - perp * hwN), tuple(a_e + perp * hwN), (a_e.x, a_e.y, rhN)]
     tri_w = [tuple(a_w - perp * hwN), tuple(a_w + perp * hwN), (a_w.x, a_w.y, rhN)]
     c.prism("RoofDark", tri_e, tri_w)
 
     # ---- Dome of grecas over the crossing (game -908, 248) with 8 angel pinnacles
-    dx_, dy_, _ = B(-908, 248)
+    dx_, dy_, _ = B(-900, 252)
     c.cyl("CanteraLight", (dx_, dy_, WALL_H + 1.9), 5.8, 3.0, segments=8)
     for k in range(8):
         ang = k * math.pi / 4 + math.pi / 8
@@ -356,7 +359,7 @@ def build():
     c.box("IronDark", (dx_, dy_, WALL_H + 12.0), (0.95, 0.11, 0.11))
 
     # ---- Unfinished tower, first body only (game centre -874, 234)
-    tx_, ty_, _ = B(-874, 234)
+    tx_, ty_, _ = B(-881, 236)
     c.box("Sillar", (tx_, ty_, 9.5), (7.0, 7.0, 19.0))
     c.box("CanteraLight", (tx_, ty_, 12.4), (7.5, 7.5, 0.5))
     c.box("CanteraLight", (tx_, ty_, 19.2), (7.8, 7.8, 0.6))
@@ -429,7 +432,7 @@ def build():
     c.box("CanteraLight", (mx + nx * 1.45, my + ny * 1.45, 0.08), (ln + 1.2, 0.9, 0.30), rot_z=yaw)
 
     # ---- South side portal (edge 12, t=0.55), soberer two-body front
-    (x1, y1), (x2, y2), (nx, ny), yaw_s, _ln = edge_frame(12)
+    (x1, y1), (x2, y2), (nx, ny), yaw_s, _ln = edge_frame(19)
     wx, wy = x1 + (x2 - x1) * 0.55 + nx * 0.30, y1 + (y2 - y1) * 0.55 + ny * 0.30
     c.box("CanteraLight", (wx, wy, 2.5), (3.1, 0.45, 5.0), rot_z=yaw_s)
     c.box("WoodDark", (wx + nx * 0.20, wy + ny * 0.20, 1.9), (2.1, 0.26, 3.8), rot_z=yaw_s)
