@@ -350,8 +350,12 @@ def build():
             for bo in (-0.5, 0.0, 0.5):
                 tbox("IronDark", uu + bo, sgn * 7.68, 0.09, 0.1, 5.2, 7.6)
 
-    # ---- Reforma wing (Curia): pink cantera frontage strip west of the temple
-    rw_pts = [[-429, 153], [-410, 157], [-409, 267], [-427, 269]]
+    # ---- Reforma wing (Curia): pink cantera frontage strip west of the temple.
+    # South end stops at z~240: Calle Reforma's axis crosses the strip's SE
+    # corner beyond that (axis (-411,243) -> (-438,255)); the strip must not
+    # be crossed by the street (user-reported). The freed SE ground becomes
+    # atrio wall + planter+Hedge below.
+    rw_pts = [[-429, 153], [-410, 157], [-409, 238], [-427, 240]]
     rw = [B(gx, gz)[:2] for gx, gz in rw_pts]
     c.ring_walls("CanteraRosa", rw, -0.4, 9.0)
     rw_in = [(sum(p[0] for p in rw) / 4 + (x - sum(p[0] for p in rw) / 4) * 0.94,
@@ -376,11 +380,11 @@ def build():
                 c.box("CanteraLight", (wx + nx * 0.45, wy + ny * 0.45, z0 - 0.12), (1.9, 0.85, 0.16), rot_z=yaw)
                 c.box("IronDark", (wx + nx * 0.82, wy + ny * 0.82, z0 + 0.42), (1.9, 0.07, 0.85), rot_z=yaw)
 
-    edge_windows([(-429, 153), (-427, 269)], 6, 5.9, 7.7, balcony=True)
-    edge_windows([(-429, 153), (-427, 269)], 6, 2.0, 3.5)
+    edge_windows([(-429, 153), (-427, 240)], 6, 5.9, 7.7, balcony=True)
+    edge_windows([(-429, 153), (-427, 240)], 6, 2.0, 3.5)
     # CURIA DIOCESANA gold plaque on the west face
     _p1 = B(-429, 153)[:2]
-    _p2 = B(-427, 269)[:2]
+    _p2 = B(-427, 240)[:2]
     _my = (_p1[1] + _p2[1]) / 2
     _mx = (_p1[0] + _p2[0]) / 2
     _yaw = math.atan2(_p2[1] - _p1[1], _p2[0] - _p1[0])
@@ -402,6 +406,17 @@ def build():
     c.box("Bronze", local(0.95, 0.62, 4.05), (0.09, 0.09, 1.35), rot_z=syaw)                    # cross upright
     c.box("Bronze", local(0.95, 0.62, 4.35), (0.09, 0.62, 0.09), rot_z=syaw)                    # cross bar
     c.cyl("Bronze", local(0.15, -0.48, 2.0), 0.045, 2.3, segments=6, rot_y=0.18, rot_z=syaw)    # staff
+
+    # Atrio fence where the wing was shortened (keeps the street corner tidy
+    # without crossing Calle Reforma): low pink wall + planter cube
+    _aw1 = B(-409, 240)
+    _aw2 = B(-411, 266)
+    _amx, _amy = (_aw1[0] + _aw2[0]) / 2, (_aw1[1] + _aw2[1]) / 2
+    _ayaw = math.atan2(_aw2[1] - _aw1[1], _aw2[0] - _aw1[0])
+    c.box("CanteraRosa", (_amx, _amy, 0.55), (27.0, 0.45, 1.1), rot_z=_ayaw)
+    _apx, _apy, _ = B(-418, 256)
+    c.box("IronDark", (_apx, _apy, 0.55), (1.5, 1.5, 1.1))
+    c.sphere("Hedge", (_apx, _apy, 1.65), (0.95, 0.95, 0.85))
 
     # planter cubes with topiary along the Reforma frontage (per exterior.jpg)
     for gx, gz in ((-431, 196), (-431, 255)):
