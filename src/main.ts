@@ -760,6 +760,13 @@ async function init() {
       z: -13.1,
       yaw: yawTo(-25, 10)
     },
+    catedral: {
+      id: 'catedral',
+      label: 'Catedral · San Felipe Neri',
+      x: -1198,
+      z: 224,
+      yaw: yawTo(-3, -11) // street south of the atrio, facing the tezontle facade north
+    },
     constitucion: {
       id: 'constitucion',
       label: 'Plaza Constitución · Fuente danzante',

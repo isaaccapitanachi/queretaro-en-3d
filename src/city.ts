@@ -3156,8 +3156,48 @@ function buildHistoricLandmarks(
     minX: -1052.29, maxX: -1008.15, minZ: 163.95, maxZ: 221.44
   })
 
-  // 4. Catedral de Querétaro (San Felipe Neri)
-  addChurch(lm.catedral[0], lm.catedral[1], { naveW: 15, naveL: 28, towerH: 24, domeColor: tileDomeMat, rot: 0.05 })
+  // 4. Catedral de Querétaro (San Felipe Neri) — HD-first PBR Blender hero
+  // over the exact OSM footprint b[5] (way 315793296, cruciform plan):
+  // tezontle facade with grey-cantera orders to the south + atrio stairs,
+  // single unfinished tower, octagonal dome over the crossing, sacristy
+  // dome, east side portal. b[5] is already suppressed by srcIdx above;
+  // measured 0 overlaps vs pilots/OSM neighbours (1.43 m² transept-tip
+  // graze on the Ocampo street line, documented). Procedural church kept
+  // ONLY as load-failure fallback. Documented in CATEDRAL_FUENTES.md;
+  // built by scripts/blender/build_catedral.py (+ build_iglesias_textures.py).
+  const CAT_NO_CAST_SHADOW = new Set(['Catedral_GlassDark'])
+  const CAT_NO_PS1_SNAP = new Set(['Catedral_GlassDark'])
+  const catedralHero = new THREE.Group()
+  catedralHero.name = 'hero-catedral'
+  catedralHero.position.set(-1208.4, sampleY(-1208.4, 185.3), 185.3)
+  catedralHero.matrixAutoUpdate = false
+  catedralHero.updateMatrix()
+  void loadPbrGlb('./models/catedral.glb', { cloneMaterials: false, applySnap: false })
+    .then((loaded) => {
+      loaded.scene.traverse((obj) => {
+        const mesh = obj as THREE.Mesh
+        if (mesh.isMesh) {
+          mesh.castShadow = !CAT_NO_CAST_SHADOW.has(mesh.name)
+          mesh.receiveShadow = true
+          if (CAT_NO_PS1_SNAP.has(mesh.name)) {
+            mesh.userData.noPs1Snap = true
+          }
+        }
+        obj.matrixAutoUpdate = false
+        obj.updateMatrix()
+      })
+      applyPs1VertexSnap(loaded.scene)
+      catedralHero.add(loaded.scene)
+    })
+    .catch(() => {
+      addChurch(lm.catedral[0], lm.catedral[1], { naveW: 15, naveL: 28, towerH: 24, domeColor: tileDomeMat, rot: 0.05 })
+    })
+  group.add(catedralHero)
+  colliders.push({
+    kind: 'poly',
+    pts: [[-1196.0, 173.5], [-1203.9, 175.6], [-1206.2, 165.6], [-1218.5, 168.4], [-1216.2, 178.4], [-1226.0, 180.3], [-1222.6, 192.1], [-1213.5, 190.0], [-1207.8, 214.8], [-1195.5, 212.0], [-1201.2, 187.2], [-1193.0, 185.5]],
+    minX: -1226.0, maxX: -1193.0, minZ: 165.6, maxZ: 214.8
+  })
 
   // 5. (Jardín Zenea kiosk/fountain/planters: part of the §2 hero ensemble)
 
