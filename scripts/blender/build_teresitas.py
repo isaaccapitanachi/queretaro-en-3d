@@ -428,9 +428,11 @@ def build():
     for si in range(5):
         top = 1.35 - 0.27 * si
         c.box("CanteraLight", (ex_ + 0.55 + si * 0.55, ey_, top / 2 - 0.25), (0.62, 4.4, top + 0.5))
-    # Loarca statue on the terrace east of the entrance, facing Vergara
-    lx_, ly_, _ = B(-308, 329)
-    c.box("CanteraLight", (lx_, ly_, 0.18), (4.2, 3.6, 0.36))
+    # Loarca statue on the terrace tight against the entrance stairs (north
+    # flank of the stair landing, touching the east facade — aligned with
+    # the door, same side of the street)
+    lx_, ly_, _ = B(-312, 323)
+    c.box("CanteraLight", (lx_, ly_, 0.18), (3.8, 3.2, 0.36))
     c.box("CanteraDark", (lx_, ly_, 0.85), (1.5, 1.1, 1.0))
     c.cyl("Bronze", (lx_, ly_, 1.85), 0.30, 1.05, segments=10)                    # legs/torso suit
     c.cyl("Bronze", (lx_, ly_, 2.55), 0.33, 0.85, segments=10, radius_top=0.34)   # chest

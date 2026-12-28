@@ -2908,7 +2908,7 @@ function buildHistoricLandmarks(
     colliders.push({ kind: 'poly', pts: poly, minX, maxX, minZ, maxZ })
   }
   addCircleCollider(-407, 236, 2.6)
-  addCircleCollider(-308, 329, 2.4)
+  addCircleCollider(-312, 323, 2.4)
   addCircleCollider(-360, 240, 2.2)
 
   // 3c. Puerta La Victoria mall — HD-first PBR Blender hero (two retail wings
