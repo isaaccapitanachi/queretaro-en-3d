@@ -1360,6 +1360,259 @@ export function buildStreetSurfaces(
   }
 
   // -------------------------------------------------------------------------
+  // 2b. Av. Universidad slice outer curbs & raised sidewalks (south + north banks)
+  // Closes the bare Esri z16 margin between `southRoad`/`northRoad` (+0.142 m)
+  // and adjacent building facades while staying flush beneath bridge pavers (+0.298 m)
+  // and opening cleanly at every vehicular bridge and non-Universidad OSM cross street.
+  // -------------------------------------------------------------------------
+  if (slice) {
+    const cs = slice.crossSection
+    const SLICE_ROAD_Y = 0.142
+    const SLICE_SW_Y = 0.292 // 0.150 m curb height above road, 6 mm below bridge paver sidewalks (0.298)
+    const SLICE_CURB_BOT = SLICE_ROAD_Y - 0.06
+    const hwSlice = cs.roadHalfW
+    const vehBridges = slice.bridges.filter((br) => br.kind === 'vehicular')
+
+    const isInSliceVehBridge = (px: number, pz: number, extraPad = 0.04): boolean => {
+      for (let bi = 0; bi < vehBridges.length; bi++) {
+        const br = vehBridges[bi]
+        const bhw = br.width * 0.5 + extraPad
+        const bpts = br.pts
+        for (let k = 0; k < bpts.length - 1; k++) {
+          const [ax, az] = bpts[k]
+          const [bx, bz] = bpts[k + 1]
+          if (px < Math.min(ax, bx) - bhw || px > Math.max(ax, bx) + bhw) continue
+          if (pz < Math.min(az, bz) - bhw || pz > Math.max(az, bz) + bhw) continue
+          if (distToSeg(px, pz, ax, az, bx, bz) <= bhw) return true
+        }
+      }
+      return false
+    }
+
+    const isInSlicePolyOnlyExclusion = (px: number, pz: number): boolean => {
+      if (isInAlamedaExclusion(px, pz, 0.2)) return true
+      if (isInsideSantaRosaFootprint(px, pz)) return true
+      if (isInBQCurbExclusion(px, pz)) return true
+      for (let i = 0; i < sliceExclusionPolys.length; i++) {
+        const p = sliceExclusionPolys[i]
+        if (px < p.box.minX - 1 || px > p.box.maxX + 1 || pz < p.box.minZ - 1 || pz > p.box.maxZ + 1) continue
+        if (pointInPoly2D(px, pz, p.pts)) return true
+      }
+      const list = swExcludeGrid.get(`${Math.floor(px / ECELL)},${Math.floor(pz / ECELL)}`)
+      if (list) {
+        for (let i = 0; i < list.length; i++) {
+          const ip = list[i]
+          if (px < ip.box.minX || px > ip.box.maxX || pz < ip.box.minZ || pz > ip.box.maxZ) continue
+          if (pointInPoly2D(px, pz, ip.pts)) return true
+        }
+      }
+      return false
+    }
+
+    const isInNonUnivOsmRoad = (px: number, pz: number, shrinkM = 0.04): boolean => {
+      const list = vehGrid.get(`${Math.floor(px / VCELL)},${Math.floor(pz / VCELL)}`)
+      if (!list) return false
+      for (let i = 0; i < list.length; i++) {
+        const other = list[i]
+        if (other.roadIdx < 0 || other.isVirtual) continue
+        if (data.roads[other.roadIdx].n === 'Avenida Universidad') continue
+        if (distToSeg(px, pz, other.x1, other.z1, other.x2, other.z2) < other.hw - shrinkM) {
+          return true
+        }
+      }
+      return false
+    }
+
+    const isSliceEdgeCurbBlocked = (px: number, pz: number): boolean =>
+      isInSlicePolyOnlyExclusion(px, pz) ||
+      isInSliceVehBridge(px, pz, 0.06) ||
+      isInNonUnivOsmRoad(px, pz, 0.04)
+
+    const isSliceOuterSwBlocked = (px: number, pz: number): boolean =>
+      isInSlicePolyOnlyExclusion(px, pz) ||
+      isInSliceVehBridge(px, pz, 0.02) ||
+      isInNonUnivOsmRoad(px, pz, -0.04)
+
+    const computePolyNormals = (pts: Vec2[]): [number, number][] => {
+      const n = pts.length
+      const norms: [number, number][] = new Array(n)
+      for (let i = 0; i < n; i++) {
+        let nx = 0
+        let nz = 0
+        if (i > 0) {
+          const dx = pts[i][0] - pts[i - 1][0]
+          const dz = pts[i][1] - pts[i - 1][1]
+          const l = Math.hypot(dx, dz) || 1
+          nx += -dz / l
+          nz += dx / l
+        }
+        if (i < n - 1) {
+          const dx = pts[i + 1][0] - pts[i][0]
+          const dz = pts[i + 1][1] - pts[i][1]
+          const l = Math.hypot(dx, dz) || 1
+          nx += -dz / l
+          nz += dx / l
+        }
+        const l = Math.hypot(nx, nz) || 1
+        norms[i] = [nx / l, nz / l]
+      }
+      return norms
+    }
+
+    const sliceBanks: { pts: Vec2[]; side: 1 | -1 }[] = [
+      { pts: slice.southRoad, side: 1 },
+      { pts: slice.northRoad, side: -1 }
+    ]
+
+    for (const bank of sliceBanks) {
+      const pts = bank.pts
+      if (pts.length < 2) continue
+      const side = bank.side
+      const norms = computePolyNormals(pts)
+      let runDist = 0
+      const batter = 0.02
+
+      for (let i = 0; i < pts.length - 1; i++) {
+        const [x1, z1] = pts[i]
+        const [x2, z2] = pts[i + 1]
+        const dx = x2 - x1
+        const dz = z2 - z1
+        const len = Math.hypot(dx, dz)
+        if (len < 0.2) continue
+        const ux = dx / len
+        const uz = dz / len
+        const [n1x, n1z] = norms[i]
+        const [n2x, n2z] = norms[i + 1]
+        const out1x = n1x * side, out1z = n1z * side
+        const out2x = n2x * side, out2z = n2z * side
+        const midX = 0.5 * (x1 + x2)
+        const midZ = 0.5 * (z1 + z2)
+        const outMidX = 0.5 * (out1x + out2x)
+        const outMidZ = 0.5 * (out1z + out2z)
+        const inCentroS = isInsideCentroHistorico(midX + outMidX * 4.5, midZ + outMidZ * 4.5)
+        const curbBucket: BucketKey = inCentroS ? 'curbCantera' : 'curbConcrete'
+        const swBucket: BucketKey = inCentroS ? 'centroSw' : 'urbanSw'
+        const curbU = inCentroS ? curbCanteraU : curbConcreteU
+        const swScaleU = inCentroS ? centroSwScaleU : urbanSwScaleU
+        const swScaleV = inCentroS ? centroSwScaleV : urbanSwScaleV
+        const maxSwOuter = inCentroS ? 13.5 : 10.0
+
+        const bufCurb = getBuf(midX, midZ, curbBucket)
+        const bufSw = getBuf(midX, midZ, swBucket)
+        const stepLen = 1.0
+        const nSub = Math.max(1, Math.ceil(len / stepLen))
+        const curbActive = new Uint8Array(nSub)
+        const capEdgeD = new Float32Array(nSub + 1)
+
+        const interpAt = (t: number) => {
+          const px = x1 + dx * t
+          const pz = z1 + dz * t
+          const ox = out1x + (out2x - out1x) * t
+          const oz = out1z + (out2z - out1z) * t
+          const ol = Math.hypot(ox, oz) || 1
+          return { px, pz, ox: ox / ol, oz: oz / ol }
+        }
+
+        for (let s = 0; s < nSub; s++) {
+          const pM = interpAt((s + 0.5) / nSub)
+          curbActive[s] = isSliceEdgeCurbBlocked(pM.px + pM.ox * hwSlice, pM.pz + pM.oz * hwSlice) ? 0 : 1
+        }
+
+        for (let s = 0; s <= nSub; s++) {
+          const p = interpAt(s / nSub)
+          const bx = p.px + p.ox * hwSlice
+          const bz = p.pz + p.oz * hwSlice
+          let outer = CURB_CAP_WIDTH
+          const marchStep = 0.5
+          for (let test = CURB_CAP_WIDTH + marchStep; test <= maxSwOuter + 0.001; test += marchStep) {
+            if (isSliceOuterSwBlocked(bx + p.ox * test, bz + p.oz * test)) {
+              const half = test - marchStep * 0.5
+              if (!isSliceOuterSwBlocked(bx + p.ox * half, bz + p.oz * half)) {
+                outer = half
+              }
+              break
+            }
+            outer = test
+          }
+          capEdgeD[s] = outer
+        }
+
+        for (let s = 0; s < nSub; s++) {
+          if (!curbActive[s]) continue
+          const t0 = s / nSub
+          const t1 = (s + 1) / nSub
+          const p0 = interpAt(t0)
+          const p1 = interpAt(t1)
+          const ax = p0.px + p0.ox * hwSlice, az = p0.pz + p0.oz * hwSlice
+          const bx = p1.px + p1.ox * hwSlice, bz = p1.pz + p1.oz * hwSlice
+
+          const g0 = sampleY(ax, az)
+          const g1 = sampleY(bx, bz)
+          const rY0 = g0 + SLICE_CURB_BOT
+          const rY1 = g1 + SLICE_CURB_BOT
+          const sY0 = g0 + SLICE_SW_Y
+          const sY1 = g1 + SLICE_SW_Y
+          const u0 = (runDist + t0 * len) / curbU
+          const u1 = (runDist + t1 * len) / curbU
+
+          // Vertical curb face facing back into the road
+          pushVerticalQuad(
+            bufCurb,
+            ax, rY0, sY0, az, u0,
+            bx, rY1, sY1, bz, u1,
+            -p0.ox, -p0.oz,
+            0.0,
+            1.0
+          )
+
+          // Top beveled curb cap (`0.22 m` wide)
+          const cx0 = ax + p0.ox * batter, cz0 = az + p0.oz * batter
+          const cx1 = bx + p1.ox * batter, cz1 = bz + p1.oz * batter
+          const cap0x = ax + p0.ox * CURB_CAP_WIDTH, cap0z = az + p0.oz * CURB_CAP_WIDTH
+          const cap1x = bx + p1.ox * CURB_CAP_WIDTH, cap1z = bz + p1.oz * CURB_CAP_WIDTH
+          const capY0 = sY0 + 0.003
+          const capY1 = sY1 + 0.003
+          if (side > 0) {
+            pushUpQuad(bufCurb, cx0, capY0, cz0, u0, 0.87, cap0x, capY0, cap0z, u0, 0.99, cx1, capY1, cz1, u1, 0.87, cap1x, capY1, cap1z, u1, 0.99)
+          } else {
+            pushUpQuad(bufCurb, cap0x, capY0, cap0z, u0, 0.99, cx0, capY0, cz0, u0, 0.87, cap1x, capY1, cap1z, u1, 0.99, cx1, capY1, cz1, u1, 0.87)
+          }
+
+          // Vertical end-caps where curb opens into cross streets / bridges
+          if (s === 0 || !curbActive[s - 1]) {
+            pushVerticalQuad(bufCurb, ax, rY0, sY0, az, 0.0, cap0x, rY0, sY0, cap0z, CURB_CAP_WIDTH / curbU, -ux, -uz, 0.0, 1.0)
+          }
+          if (s === nSub - 1 || !curbActive[s + 1]) {
+            pushVerticalQuad(bufCurb, bx, rY1, sY1, bz, 0.0, cap1x, rY1, sY1, cap1z, CURB_CAP_WIDTH / curbU, ux, uz, 0.0, 1.0)
+          }
+
+          // Raised sidewalk apron behind curb cap up to adjacent building facades
+          const ox0 = Math.max(CURB_CAP_WIDTH, capEdgeD[s])
+          const ox1 = Math.max(CURB_CAP_WIDTH, capEdgeD[s + 1])
+          if (ox0 > CURB_CAP_WIDTH + 0.04 || ox1 > CURB_CAP_WIDTH + 0.04) {
+            const sx0out = ax + p0.ox * ox0, sz0out = az + p0.oz * ox0
+            const sx1out = bx + p1.ox * ox1, sz1out = bz + p1.oz * ox1
+            const sy0in = sampleY(cap0x, cap0z) + SLICE_SW_Y
+            const sy1in = sampleY(cap1x, cap1z) + SLICE_SW_Y
+            const sy0out = sampleY(sx0out, sz0out) + SLICE_SW_Y
+            const sy1out = sampleY(sx1out, sz1out) + SLICE_SW_Y
+            const [ui0, vi0] = swWorldUv(cap0x, cap0z, swScaleU, swScaleV)
+            const [ui1, vi1] = swWorldUv(cap1x, cap1z, swScaleU, swScaleV)
+            const [uo0, vo0] = swWorldUv(sx0out, sz0out, swScaleU, swScaleV)
+            const [uo1, vo1] = swWorldUv(sx1out, sz1out, swScaleU, swScaleV)
+            if (side > 0) {
+              pushUpQuad(bufSw, cap0x, sy0in, cap0z, ui0, vi0, sx0out, sy0out, sz0out, uo0, vo0, cap1x, sy1in, cap1z, ui1, vi1, sx1out, sy1out, sz1out, uo1, vo1)
+            } else {
+              pushUpQuad(bufSw, sx0out, sy0out, sz0out, uo0, vo0, cap0x, sy0in, cap0z, ui0, vi0, sx1out, sy1out, sz1out, uo1, vo1, cap1x, sy1in, cap1z, ui1, vi1)
+            }
+          }
+        }
+        runDist += len
+      }
+    }
+  }
+
+  // -------------------------------------------------------------------------
   // 3. Build merged static BufferGeometries per (chunk, material)
   // -------------------------------------------------------------------------
   const bucketMaterial: Record<BucketKey, THREE.Material> = {
