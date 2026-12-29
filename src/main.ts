@@ -14,6 +14,11 @@ import {
   type UniversidadSliceData,
   type UniversidadSliceWorld
 } from './universidadSlice'
+import {
+  buildBqCalesaZone,
+  type BqCalesaData,
+  type BqCalesaWorld
+} from './bqCalesaZone'
 import { createTerrainSampler, type BuildingHeightsData, type DemData } from './terrain'
 import { AnimoAudio } from './audio'
 import { CityMinimap } from './minimap'
@@ -93,7 +98,7 @@ async function init() {
   loaderFill.style.width = '30%'
   loaderStatus.textContent = 'Descargando trazo real de Querétaro...'
 
-  const [resp, denueResp, qrobusStopsResp, monumentosResp, demResp, heightsResp, roofsResp, canopyResp, urbanlabZeneaResp, urbanlabMiradorResp, urbanlabCentroResp, urbanlabPonienteResp, urbanlabSurResp, urbanlabAlamedaResp, urbanlabNororienteResp, urbanlabEzequielResp, urbanlabFillResp, universidadSliceResp, groundTex, pbrLib, streetPbrLib] = await Promise.all([
+  const [resp, denueResp, qrobusStopsResp, monumentosResp, demResp, heightsResp, roofsResp, canopyResp, urbanlabZeneaResp, urbanlabMiradorResp, urbanlabCentroResp, urbanlabPonienteResp, urbanlabSurResp, urbanlabAlamedaResp, urbanlabNororienteResp, urbanlabEzequielResp, urbanlabFillResp, universidadSliceResp, bqCalesaResp, groundTex, pbrLib, streetPbrLib] = await Promise.all([
     fetch('./data/queretaro.json'),
     fetch('./data/denue_queretaro.json').catch(() => null),
     fetch('./data/qrobus_stops.json').catch(() => null),
@@ -112,6 +117,7 @@ async function init() {
     fetch('./data/urbanlab_ezequiel_poniente.json').catch(() => null),
     fetch('./data/urbanlab_fill.json').catch(() => null),
     fetch('./data/universidad_slice.json').catch(() => null),
+    fetch('./data/bq_calesa.json').catch(() => null),
     new THREE.TextureLoader().loadAsync('./data/queretaro_aerial.jpg').catch(() => undefined),
     loadPbrMaterialLibrary().catch(() => null),
     loadStreetMaterialLibrary().catch(() => null)
@@ -150,6 +156,8 @@ async function init() {
     urbanlabFillResp && urbanlabFillResp.ok ? ((await urbanlabFillResp.json()) as UrbanLabPilotData) : null
   const universidadSliceData =
     universidadSliceResp && universidadSliceResp.ok ? ((await universidadSliceResp.json()) as UniversidadSliceData) : null
+  const bqCalesaData =
+    bqCalesaResp && bqCalesaResp.ok ? ((await bqCalesaResp.json()) as BqCalesaData) : null
   const urbanlabPilotsList = [urbanlabMiradorData, urbanlabCentroData, urbanlabPonienteData, urbanlabSurData, urbanlabAlamedaData, urbanlabNororienteData, urbanlabEzequielData, urbanlabFillData].filter((p): p is UrbanLabPilotData => p !== null)
   const aerialOpts: AerialCityOptions = {
     groundTex,
@@ -158,6 +166,7 @@ async function init() {
     urbanlabZenea: urbanlabZeneaData ?? undefined,
     urbanlabPilots: urbanlabPilotsList,
     universidadSlice: universidadSliceData ?? undefined,
+    bqCalesa: bqCalesaData ?? undefined,
     streetPbrLib: streetPbrLib ?? undefined
   }
 
@@ -653,6 +662,16 @@ async function init() {
       : null
   if (universidadWorld) scene.add(universidadWorld.group)
 
+  // Hero Viaducto BQ × Universidad: under-viaduct planters/lamps + Río Querétaro en Colonia Calesa
+  const bqCalesaWorld: BqCalesaWorld | null =
+    bqCalesaData && pbrLib
+      ? buildBqCalesaZone(bqCalesaData, terrain.sampleY, pbrLib, streetPbrLib ?? undefined)
+      : null
+  if (bqCalesaWorld) {
+    scene.add(bqCalesaWorld.group)
+    city.addColliders(bqCalesaWorld.colliders)
+  }
+
   // GPU Sunshower weather (rain streaks + ground splash ripples; 0 draw calls when clear)
   weatherSystem = createWeatherSystem()
   weatherSystem.setRenderStyle(renderStyle)
@@ -680,6 +699,7 @@ async function init() {
   if (qrobusStopsWorld) applyPs1VertexSnap(qrobusStopsWorld.group)
   applyPs1VertexSnap(streetLife.group)
   if (universidadWorld) applyPs1VertexSnap(universidadWorld.group)
+  if (bqCalesaWorld) applyPs1VertexSnap(bqCalesaWorld.group)
   applyPs1VertexSnap(vehicles.animo.root)
   applyPs1VertexSnap(vehicles.march.root)
   applyPs1VertexSnap(vehicles.qrobus.root)
@@ -886,6 +906,20 @@ async function init() {
       x: 842.0,
       z: -791.62,
       yaw: -1.4878 // Looking east toward Blvd. Bernardo Quintana arched culvert portal
+    },
+    'bq-universidad': {
+      id: 'bq-universidad',
+      label: 'Av. Universidad × Blvd. Bernardo Quintana · Viaducto',
+      x: 914.0,
+      z: -796.5,
+      yaw: yawTo(965.0 - 914.0, -804.5 - -796.5) // Foto 2: looking SE/ESE at slanted portals, fluted piers & green SCT signs
+    },
+    calesa: {
+      id: 'calesa',
+      label: 'Colonia Calesa · Río Querétaro y Viaducto',
+      x: 979.5,
+      z: -811.5,
+      yaw: yawTo(1008.0 - 979.5, -834.0 - -811.5) // Foto 4: east side of BQ looking ENE at curved stone river walls, plaza & sign
     }
   }
 
@@ -1054,6 +1088,7 @@ async function init() {
     const wetness = weatherMode === 'sunshower' ? 0.95 : surfaceMode === 'damp' ? 0.55 : 0.0
     city.setWetness(wetness)
     if (universidadWorld) universidadWorld.setWetness(wetness)
+    if (bqCalesaWorld) bqCalesaWorld.setWetness(wetness)
   }
   const applySurfaceMode = (mode: SurfaceMode) => {
     surfaceMode = mode
@@ -1224,6 +1259,7 @@ async function init() {
     if (denueWorld) denueWorld.setTimeOfDay(mode)
     streetLife.update(0, 0, mode)
     if (universidadWorld) universidadWorld.update(0, mode, vehicle.x, vehicle.z)
+    if (bqCalesaWorld) bqCalesaWorld.update(0, mode)
     bakeEnvironmentIBL(mode, weatherMode)
     postFx.setMood(mode)
     postFx.setWeather(weatherMode)
@@ -2277,6 +2313,11 @@ hudBackdrop.addEventListener('click', () => {
     applyPs1VertexSnap(universidadWorld.group)
     universidadWorld.update(0, timeOfDay, vehicle.x, vehicle.z)
   }
+  if (bqCalesaWorld) {
+    await bqCalesaWorld.ready.catch(() => {})
+    applyPs1VertexSnap(bqCalesaWorld.group)
+    bqCalesaWorld.update(0, timeOfDay)
+  }
 
   // Hide loader smoothly
   loaderFill.style.width = '100%'
@@ -2460,6 +2501,7 @@ hudBackdrop.addEventListener('click', () => {
     living.update(dt, timeSec, vehicle.x, vehicle.z, timeOfDay)
     streetLife.update(dt, timeSec, timeOfDay)
     if (universidadWorld) universidadWorld.update(timeSec, timeOfDay, camFocusX, camFocusZ)
+    if (bqCalesaWorld) bqCalesaWorld.update(timeSec, timeOfDay)
     skyMat.uniforms.uTime.value = timeSec
 
     audio.updateEngine(Math.abs(vehicle.speed), accelInput !== 0, activeVehicleId, timeOfDay, dt)

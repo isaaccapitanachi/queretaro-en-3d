@@ -8,6 +8,7 @@ import {
 } from './ps1Textures'
 import type { StreetMaterialLibrary, StreetPbrTextureSet } from './pbrTextures'
 import type { UniversidadSliceData } from './universidadSlice'
+import type { BqCalesaData } from './bqCalesaZone'
 
 // ---------------------------------------------------------------------------
 // Single source of truth: elevations, curb geometry & road width contracts
@@ -111,6 +112,21 @@ export function isRoadLinkOrRamp(r: Pick<CityRoad, 'k' | 'w'>): boolean {
   return r.k === 'U' || ((r.k === 'T' || r.k === 'P' || r.k === 'S') && r.w <= 4.5)
 }
 
+/**
+ * Elevated Blvd. Bernardo Quintana viaduct carriageways (`q.roads[805]` SB, `q.roads[1100]` NB)
+ * replaced by the HD-first PBR Blender hero `public/models/bq_viaduct.glb`.
+ * At-grade laterals `k='S'`, Av. Universidad `q[804/759/814]`, and south approaches `q[1097/1098/1133/1134]` stay untouched.
+ */
+export const BQ_VIADUCT_ELEVATED_ROAD_INDICES = new Set<number>([805, 1100])
+
+export function isBqViaductElevatedRoad(roadIdx: number, r: Pick<CityRoad, 'k' | 'n'>): boolean {
+  return (
+    BQ_VIADUCT_ELEVATED_ROAD_INDICES.has(roadIdx) &&
+    r.k === 'T' &&
+    /Bernardo Quintana/i.test(r.n)
+  )
+}
+
 /** Exact ray-cast point-in-polygon test against the Centro Histórico boundary. */
 export function isInsideCentroHistorico(x: number, z: number): boolean {
   if (
@@ -148,6 +164,7 @@ export function createCarriagewayTester(data: CityData): {
     const r = data.roads[ri]
     if (r.k === 'D') continue
     if (shouldSkipRoadForBQ(r)) continue
+    if (isBqViaductElevatedRoad(ri, r)) continue
     const baseHw = getRoadCarriagewayHalfWidth(r)
     for (let si = 0; si < r.p.length - 1; si++) {
       const [x1, z1] = r.p[si]
@@ -477,6 +494,7 @@ function pushVerticalQuad(
 export interface StreetSurfacesOptions {
   streetPbrLib?: StreetMaterialLibrary | null
   universidadSlice?: UniversidadSliceData
+  bqCalesa?: BqCalesaData
   /** Additional polygons (open hero patios, forecourts, temple footprints) excluded from raised sidewalks. */
   extraSidewalkExclusions?: Vec2[][]
 }
@@ -686,6 +704,7 @@ export function buildStreetSurfaces(
     const r = data.roads[ri]
     if (r.k === 'D') continue
     if (shouldSkipRoadForBQ(r)) continue
+    if (isBqViaductElevatedRoad(ri, r)) continue
     const baseHw = getRoadCarriagewayHalfWidth(r)
     const isLink = isRoadLinkOrRamp(r)
     const baseIsMajor = (r.k === 'T' || r.k === 'P' || r.k === 'S') && !isLink
@@ -789,8 +808,30 @@ export function buildStreetSurfaces(
     }
   }
 
+  // Register BQ viaduct median planters & Colonia Calesa river/plaza/extra roads so
+  // OSM sidewalks/curbs (e.g. Circuito Calesa q[1033], q[1094], q[1011], q[802]) never
+  // cap the sunken river, bury the cobble plaza, cover stone planters, or block extraRoads.
+  const bqCalesa = opts?.bqCalesa
+  if (bqCalesa) {
+    if (bqCalesa.river.trenchPoly.length >= 3) {
+      sliceExclusionPolys.push({ pts: bqCalesa.river.trenchPoly, box: computePolyBounds(bqCalesa.river.trenchPoly) })
+    }
+    if (bqCalesa.plaza.poly.length >= 3) {
+      sliceExclusionPolys.push({ pts: bqCalesa.plaza.poly, box: computePolyBounds(bqCalesa.plaza.poly) })
+    }
+    for (const pl of bqCalesa.planters) {
+      if (pl.poly.length >= 3) {
+        sliceExclusionPolys.push({ pts: pl.poly, box: computePolyBounds(pl.poly) })
+      }
+    }
+    addSliceSegs(bqCalesa.river.pts, bqCalesa.river.trenchTopHalfW + 1.0, false)
+    for (const er of Object.values(bqCalesa.extraRoads)) {
+      addSliceSegs(er.pts, er.width * 0.5 + 0.6, true, true)
+    }
+  }
+
   const isInUniversidadExclusion = (x: number, z: number): boolean => {
-    if (!slice) return false
+    if (sliceExclusionPolys.length === 0 && sliceExclusionSegs.length === 0) return false
     for (let i = 0; i < sliceExclusionPolys.length; i++) {
       const p = sliceExclusionPolys[i]
       if (x < p.box.minX - 1 || x > p.box.maxX + 1 || z < p.box.minZ - 1 || z > p.box.maxZ + 1) continue

@@ -24,9 +24,11 @@ import {
   buildStreetSurfaces,
   createCarriagewayTester,
   getRoadCarriagewayHalfWidth,
-  getRoadSegmentOverride
+  getRoadSegmentOverride,
+  isBqViaductElevatedRoad
 } from './streetSurfaces'
 import { createUniversidadSliceHelpers, type UniversidadSliceData } from './universidadSlice'
+import { createBqCalesaHelpers, type BqCalesaData } from './bqCalesaZone'
 
 export type ColliderShape =
   | {
@@ -55,6 +57,7 @@ export interface AerialCityOptions {
   urbanlabZenea?: UrbanLabPilotData
   urbanlabPilots?: UrbanLabPilotData[]
   universidadSlice?: UniversidadSliceData
+  bqCalesa?: BqCalesaData
   streetPbrLib?: StreetMaterialLibrary
 }
 
@@ -67,6 +70,7 @@ export interface CityWorld {
   streetStats?: { chunks: number; meshes: number; triangles: number; pbrActive: boolean }
   setSurfaceMode: (mode: SurfaceMode) => void
   setWetness: (w: number) => void
+  addColliders: (shapes: ColliderShape[]) => void
   updateLights: (focusX: number, focusZ: number) => void
   resolveCollision: (x: number, z: number, radius: number, yaw?: number) => { x: number; z: number; hit: boolean; hitBoundary: boolean }
   getNearestDistrict: (x: number, z: number) => string
@@ -3508,12 +3512,29 @@ function buildHistoricLandmarks(
   // suppressed by exact index above so DENUE hosts b[4596/4626/4627] stay intact.
   let sharedLandmarkLampMat: THREE.MeshStandardMaterial | null = null
   const psLampMats: THREE.MeshStandardMaterial[] = []
+  const bqLampMats: THREE.MeshStandardMaterial[] = []
+  const bqSignalMats: THREE.MeshStandardMaterial[] = []
+  const syncBqEmissives = () => {
+    if (!sharedLandmarkLampMat) return
+    const li = sharedLandmarkLampMat.emissiveIntensity
+    for (const m of bqLampMats) {
+      m.emissive.copy(sharedLandmarkLampMat.emissive)
+      m.emissiveIntensity = li * 0.95
+    }
+    const greenI = Math.min(2.4, Math.max(1.25, 1.25 + li * 0.34))
+    for (const m of bqSignalMats) {
+      if (/Red/i.test(m.name)) m.emissiveIntensity = 0.08
+      else if (/Amber/i.test(m.name)) m.emissiveIntensity = 0.06
+      else m.emissiveIntensity = greenI
+    }
+  }
   const bindLampMat = (lampGlowMat: THREE.MeshStandardMaterial) => {
     sharedLandmarkLampMat = lampGlowMat
     for (const m of psLampMats) {
       m.emissive.copy(lampGlowMat.emissive)
       m.emissiveIntensity = lampGlowMat.emissiveIntensity
     }
+    syncBqEmissives()
   }
   const PS_NO_CAST_SHADOW = new Set([
     'PS_WindowGlass', 'PS_Water', 'PS_SignsAtlas', 'PS_LampGlassEmissive',
@@ -3582,6 +3603,85 @@ function buildHistoricLandmarks(
     { pts: [[-1095.36, 345.84], [-1092.65, 345.25], [-1087.21, 364.9], [-1085.37, 364.48], [-1085.6, 363.47], [-1083.58, 363.01], [-1083.91, 361.55], [-1080.9, 360.87], [-1080.77, 361.45], [-1076.5, 360.48], [-1078.91, 351.52], [-1078.71, 351.466], [-1082.703, 336.364], [-1096.79, 340.88]], minX: -1096.79, maxX: -1076.5, minZ: 336.364, maxZ: 364.9 } // cp[921]
   ]
   for (const c of PS_COLLIDERS) colliders.push({ kind: 'poly', ...c })
+
+  // 12. Hero Viaducto Elevado Blvd. Bernardo Quintana × Av. Universidad («Conexión Río»):
+  // HD-first PBR mid-poly GLB (582 KB, 12/12 doubleSided: false, 8,418 tris).
+  // Exact origin (960.27, -3.743, -804.84) matches refs/bq_univ/bq_viaduct_footprint.json.
+  // Flat OSM k='T' segments q[805]/q[1100] are suppressed in streetSurfaces.ts & drivableGrid
+  // so Av. Universidad (q[804/759/814]), BQ laterals (S) and U-turn (q[803]) stay 100% clear at grade.
+  const BQV_NO_CAST_SHADOW = new Set([
+    'BQ_Chevrons',
+    'BQ_SignsAtlas',
+    'LampGlassEmissive',
+    'SignalRedEmissive',
+    'SignalAmberEmissive',
+    'SignalGreenEmissive'
+  ])
+  const BQV_EMISSIVE_NAMES = new Set([
+    'LampGlassEmissive',
+    'SignalRedEmissive',
+    'SignalAmberEmissive',
+    'SignalGreenEmissive'
+  ])
+  const BQV_NO_PS1_SNAP = new Set(['BQ_AsphaltDeck', 'BQ_SignsAtlas', 'BQ_ParapetConcrete'])
+  const bqViaductHero = new THREE.Group()
+  bqViaductHero.name = 'hero-bq-viaduct'
+  bqViaductHero.position.set(960.27, -3.743, -804.84)
+  bqViaductHero.matrixAutoUpdate = false
+  bqViaductHero.updateMatrix()
+  void loadPbrGlb('./models/bq_viaduct.glb', { cloneMaterials: true, applySnap: false })
+    .then((loaded) => {
+      const lampMats = loaded.findMaterials((name) => name.includes('LampGlassEmissive'))
+      const signalMats = loaded.findMaterials((name) => /Signal(Red|Amber|Green)Emissive/i.test(name))
+      bqLampMats.push(...lampMats)
+      for (const sm of signalMats) {
+        if (sm.emissive.r + sm.emissive.g + sm.emissive.b < 0.05) {
+          if (/Red/i.test(sm.name)) sm.emissive.set('#ff2c2c')
+          else if (/Amber/i.test(sm.name)) sm.emissive.set('#ffae1a')
+          else sm.emissive.set('#1de060')
+        }
+        bqSignalMats.push(sm)
+      }
+      syncBqEmissives()
+      const allEmissive = new Set<THREE.MeshStandardMaterial>([...lampMats, ...signalMats])
+      loaded.scene.traverse((obj) => {
+        const mesh = obj as THREE.Mesh
+        if (mesh.isMesh) {
+          mesh.castShadow = !BQV_NO_CAST_SHADOW.has(mesh.name)
+          mesh.receiveShadow = !BQV_EMISSIVE_NAMES.has(mesh.name)
+          if (BQV_NO_PS1_SNAP.has(mesh.name)) {
+            mesh.userData.noPs1Snap = true
+          }
+          if (allEmissive.size > 0) {
+            const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+            if (mats.some((m) => allEmissive.has(m as THREE.MeshStandardMaterial))) {
+              mesh.onBeforeRender = syncBqEmissives
+            }
+          }
+        }
+        obj.matrixAutoUpdate = false
+        obj.updateMatrix()
+      })
+      applyPs1VertexSnap(loaded.scene)
+      bqViaductHero.add(loaded.scene)
+    })
+    .catch(() => {
+      // Keep at-grade crossing drivable if viaduct GLB fails to load
+    })
+  group.add(bqViaductHero)
+  const BQ_VIADUCT_COLLIDERS: { pts: Vec2[]; minX: number; maxX: number; minZ: number; maxZ: number }[] = [
+    { pts: [[910.796, -903.152], [936.764, -911.91], [938.362, -907.173], [912.394, -898.414]], minX: 910.796, maxX: 938.362, minZ: -911.91, maxZ: -898.414 }, // north_ramp_end
+    { pts: [[924.163, -864.817], [949.663, -873.834], [949.896, -873.174], [924.396, -864.157]], minX: 924.163, maxX: 949.896, minZ: -873.834, maxZ: -864.157 }, // wb_north_portal
+    { pts: [[943.067, -813.383], [967.225, -822.119], [967.43, -821.554], [943.271, -812.819]], minX: 943.067, maxX: 967.43, minZ: -822.119, maxZ: -812.819 }, // univ_north_portal
+    { pts: [[955.444, -786.544], [977.34, -798.411], [977.626, -797.884], [955.729, -786.016]], minX: 955.444, maxX: 977.626, minZ: -798.411, maxZ: -786.016 }, // univ_south_portal
+    { pts: [[977.379, -750.681], [998.44, -764.259], [998.819, -763.671], [977.758, -750.093]], minX: 977.379, maxX: 998.819, minZ: -764.259, maxZ: -750.093 }, // uturn_south_portal
+    { pts: [[993.781, -728.289], [1011.843, -743.838], [1015.105, -740.049], [997.043, -724.499]], minX: 993.781, maxX: 1015.105, minZ: -743.838, maxZ: -724.499 }, // south_ramp_start
+    { pts: [[918.615, -900.621], [932.07, -905.159], [943.508, -871.972], [930.118, -867.246]], minX: 918.615, maxX: 943.508, minZ: -905.159, maxZ: -867.246 }, // bay_north_colonnade
+    { pts: [[936.42, -850.599], [949.056, -855.058], [951.289, -848.735], [938.653, -844.275]], minX: 936.42, maxX: 951.289, minZ: -855.058, maxZ: -844.275 }, // bay_culvert_north
+    { pts: [[941.559, -835.44], [954.572, -840.032], [960.964, -821.983], [947.987, -817.291]], minX: 941.559, maxX: 960.964, minZ: -840.032, maxZ: -817.291 }, // bay_univ_median
+    { pts: [[983.529, -752.265], [994.455, -759.309], [1007.332, -740.895], [997.241, -732.699]], minX: 983.529, maxX: 1007.332, minZ: -759.309, maxZ: -732.699 } // bay_south_colonnade
+  ]
+  for (const c of BQ_VIADUCT_COLLIDERS) colliders.push({ kind: 'poly', ...c })
 
   return { group, bindLampMat }
 }
@@ -4085,10 +4185,11 @@ function buildTreesAndLamps(
     }
   }
 
+  const safeLampPoints = skipLegacyTree ? lampPoints.filter(([x, z]) => !skipLegacyTree(x, z)) : lampPoints
   const poleGeo = new THREE.CylinderGeometry(0.08, 0.14, 5.4, 6)
   poleGeo.translate(0, 2.7, 0)
   const poleMat = new THREE.MeshStandardMaterial({ color: 0x242628, roughness: 0.6, metalness: 0.6 })
-  const poleInst = new THREE.InstancedMesh(poleGeo, poleMat, lampPoints.length)
+  const poleInst = new THREE.InstancedMesh(poleGeo, poleMat, safeLampPoints.length)
 
   const bulbGeo = new THREE.SphereGeometry(0.34, 8, 6)
   bulbGeo.translate(0, 5.55, 0)
@@ -4098,9 +4199,9 @@ function buildTreesAndLamps(
     emissiveIntensity: 0.12,
     roughness: 0.2
   })
-  const bulbInst = new THREE.InstancedMesh(bulbGeo, lampGlowMat, lampPoints.length)
+  const bulbInst = new THREE.InstancedMesh(bulbGeo, lampGlowMat, safeLampPoints.length)
 
-  lampPoints.forEach(([x, z], i) => {
+  safeLampPoints.forEach(([x, z], i) => {
     dummy.position.set(x, groundYForPoint(x, z), z)
     dummy.rotation.set(0, 0, 0)
     dummy.scale.set(1, 1, 1)
@@ -4274,8 +4375,12 @@ export function buildCity(
   const sliceHelpers = aerialOpts?.universidadSlice
     ? createUniversidadSliceHelpers(aerialOpts.universidadSlice)
     : null
+  const bqCalesaHelpers = aerialOpts?.bqCalesa
+    ? createBqCalesaHelpers(aerialOpts.bqCalesa)
+    : null
   const fullGroundGeo = createGroundGeometryWithBQHole(sampleY)
   sliceHelpers?.cutoutGroundGeometry(fullGroundGeo, sampleY, 0.22)
+  bqCalesaHelpers?.cutoutGroundGeometry(fullGroundGeo, sampleY, 0.22)
   const fallbackGroundTex = createGroundTexture()
   if (aerialOpts?.groundTex) {
     const aerialTex = aerialOpts.groundTex
@@ -4380,6 +4485,7 @@ export function buildCity(
   const roads = buildStreetSurfaces(data, sampleY, {
     streetPbrLib: aerialOpts?.streetPbrLib,
     universidadSlice: aerialOpts?.universidadSlice,
+    bqCalesa: aerialOpts?.bqCalesa,
     extraSidewalkExclusions: HERO_SIDEWALK_EXCLUSIONS
   })
   roads.group.userData.noPs1Snap = true
@@ -4394,11 +4500,22 @@ export function buildCity(
   const landmarks = buildHistoricLandmarks(data, canteraTex, colliders, sampleY)
   group.add(landmarks.group)
 
+  const BQ_VIADUCT_DECK_POLY: Vec2[] = [
+    [894.12, -946.24], [916.99, -877.95], [943.47, -805.8], [955.34, -781.85],
+    [985.72, -733.71], [1039.06, -676.84], [1057.64, -694.36], [1015.89, -741.95],
+    [985.33, -788.44], [976.39, -804.59], [971.83, -815.43], [924.38, -955.06]
+  ]
+  const skipLegacyTreeOrLamp = (x: number, z: number): boolean => {
+    if (sliceHelpers?.shouldSkipLegacyTree(x, z)) return true
+    if (bqCalesaHelpers?.shouldSkipLegacyTree(x, z)) return true
+    if (x >= 893 && x <= 1059 && z >= -956 && z <= -676 && pointInPolygon(x, z, BQ_VIADUCT_DECK_POLY)) return true
+    return false
+  }
   const foliage = buildTreesAndLamps(
     data,
     sampleY,
     aerialOpts?.canopyTrees,
-    sliceHelpers?.shouldSkipLegacyTree,
+    skipLegacyTreeOrLamp,
     [
       ...(aerialOpts?.urbanlabZenea?.buildings ?? []),
       ...(aerialOpts?.urbanlabPilots ?? []).flatMap((p) => p.buildings)
@@ -4413,7 +4530,7 @@ export function buildCity(
   // Fast 2D spatial hash broadphase + exact polygon/circle narrowphase (eliminates ALL invisible walls!)
   const CELL = 40
   const grid = new Map<string, ColliderShape[]>()
-  for (const shape of colliders) {
+  const indexCollider = (shape: ColliderShape) => {
     const x0 = Math.floor(shape.minX / CELL)
     const x1 = Math.floor(shape.maxX / CELL)
     const z0 = Math.floor(shape.minZ / CELL)
@@ -4430,6 +4547,13 @@ export function buildCity(
       }
     }
   }
+  for (const shape of colliders) indexCollider(shape)
+  const addColliders = (shapes: ColliderShape[]) => {
+    for (const s of shapes) {
+      colliders.push(s)
+      indexCollider(s)
+    }
+  }
 
   const visited = new Set<ColliderShape>()
 
@@ -4443,8 +4567,10 @@ export function buildCity(
   }
   const DCELL = 36
   const drivableGrid = new Map<string, DrivableSeg[]>()
-  for (const r of data.roads) {
+  for (let ri = 0; ri < data.roads.length; ri++) {
+    const r = data.roads[ri]
     if (r.k === 'D') continue
+    if (isBqViaductElevatedRoad(ri, r)) continue
     // EXACT 1:1 single source of truth with the visual curb edge in streetSurfaces.ts
     const baseHw = getRoadCarriagewayHalfWidth(r)
     for (let i = 0; i < r.p.length - 1; i++) {
@@ -4474,36 +4600,41 @@ export function buildCity(
   // slice data, not OSM: register them as drivable too, or strict containment
   // snaps the car back to the shorter OSM axes (invisible wall at the west end
   // of Av. Universidad, where OSM lines stop ~12-140 m short of the slice).
-  if (aerialOpts?.universidadSlice) {
-    const slice = aerialOpts.universidadSlice
-    const addDrivablePolyline = (pts: [number, number][], hw: number) => {
-      for (let i = 0; i < pts.length - 1; i++) {
-        const [x1, z1] = pts[i]
-        const [x2, z2] = pts[i + 1]
-        const seg: DrivableSeg = { x1, z1, x2, z2, hw }
-        const x0 = Math.floor((Math.min(x1, x2) - hw) / DCELL)
-        const x1c = Math.floor((Math.max(x1, x2) + hw) / DCELL)
-        const z0 = Math.floor((Math.min(z1, z2) - hw) / DCELL)
-        const z1c = Math.floor((Math.max(z1, z2) + hw) / DCELL)
-        for (let gx = x0; gx <= x1c; gx++) {
-          for (let gz = z0; gz <= z1c; gz++) {
-            const key = `${gx},${gz}`
-            let arr = drivableGrid.get(key)
-            if (!arr) {
-              arr = []
-              drivableGrid.set(key, arr)
-            }
-            arr.push(seg)
+  const addDrivablePolyline = (pts: [number, number][], hw: number) => {
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [x1, z1] = pts[i]
+      const [x2, z2] = pts[i + 1]
+      const seg: DrivableSeg = { x1, z1, x2, z2, hw }
+      const x0 = Math.floor((Math.min(x1, x2) - hw) / DCELL)
+      const x1c = Math.floor((Math.max(x1, x2) + hw) / DCELL)
+      const z0 = Math.floor((Math.min(z1, z2) - hw) / DCELL)
+      const z1c = Math.floor((Math.max(z1, z2) + hw) / DCELL)
+      for (let gx = x0; gx <= x1c; gx++) {
+        for (let gz = z0; gz <= z1c; gz++) {
+          const key = `${gx},${gz}`
+          let arr = drivableGrid.get(key)
+          if (!arr) {
+            arr = []
+            drivableGrid.set(key, arr)
           }
+          arr.push(seg)
         }
       }
     }
+  }
+  if (aerialOpts?.universidadSlice) {
+    const slice = aerialOpts.universidadSlice
     const sliceRoadHw = slice.crossSection.roadHalfW
     addDrivablePolyline(slice.northRoad, sliceRoadHw)
     addDrivablePolyline(slice.southRoad, sliceRoadHw)
     for (const bridge of slice.bridges) {
       if (bridge.kind !== 'vehicular') continue
       addDrivablePolyline(bridge.pts, bridge.width * 0.42)
+    }
+  }
+  if (aerialOpts?.bqCalesa) {
+    for (const er of Object.values(aerialOpts.bqCalesa.extraRoads)) {
+      addDrivablePolyline(er.pts, er.width * 0.5)
     }
   }
   // Safe landmark/spawn aprons so all 10 teleport spots remain smoothly drivable onto nearby streets
@@ -4825,6 +4956,7 @@ export function buildCity(
     streetStats: roads.stats,
     setSurfaceMode: (mode: SurfaceMode) => setWetness(mode === 'damp' ? 0.55 : 0),
     setWetness,
+    addColliders,
     updateLights: acueducto.updateLights,
     resolveCollision,
     getNearestDistrict,
