@@ -136,6 +136,213 @@ function pointToSegDist(px: number, pz: number, ax: number, az: number, bx: numb
   return Math.hypot(px - (ax + t * dx), pz - (az + t * dz))
 }
 
+function distToPolyline(px: number, pz: number, pts: Vec2[]): number {
+  let best = Infinity
+  for (let i = 0; i < pts.length - 1; i++) {
+    const d = pointToSegDist(px, pz, pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1])
+    if (d < best) best = d
+  }
+  return best
+}
+
+function clipPolylineOutsideRoads(
+  pts: Vec2[],
+  northRoad: Vec2[],
+  southRoad: Vec2[],
+  minClearDist: number,
+  minLen = 1.2,
+  skipPoly?: Vec2[]
+): Vec2[][] {
+  if (pts.length < 2) return []
+  const isSafe = (x: number, z: number): boolean => {
+    if (distToPolyline(x, z, northRoad) < minClearDist) return false
+    if (distToPolyline(x, z, southRoad) < minClearDist) return false
+    if (skipPoly && pointInPoly2D(x, z, skipPoly)) return false
+    return true
+  }
+  const bisect = (ax: number, az: number, bx: number, bz: number, safeA: boolean): Vec2 => {
+    let lo = 0
+    let hi = 1
+    for (let it = 0; it < 12; it++) {
+      const m = 0.5 * (lo + hi)
+      const mx = ax + (bx - ax) * m
+      const mz = az + (bz - az) * m
+      if (isSafe(mx, mz) === safeA) lo = m
+      else hi = m
+    }
+    const t = safeA ? lo : hi
+    return [ax + (bx - ax) * t, az + (bz - az) * t]
+  }
+  const cum = polylineCumLen(pts)
+  const total = cum[cum.length - 1]
+  if (total < 0.25) return []
+  const step = 0.25
+  const nSteps = Math.max(2, Math.ceil(total / step))
+  const samples: { x: number; z: number; safe: boolean }[] = []
+  for (let i = 0; i <= nSteps; i++) {
+    const s = samplePolylineAt(pts, cum, (i / nSteps) * total)
+    samples.push({ x: s.x, z: s.z, safe: isSafe(s.x, s.z) })
+  }
+  const runs: Vec2[][] = []
+  let cur: Vec2[] | null = null
+  for (let i = 0; i < samples.length; i++) {
+    const s = samples[i]
+    if (i === 0) {
+      if (s.safe) cur = [[s.x, s.z]]
+      continue
+    }
+    const prev = samples[i - 1]
+    if (prev.safe && s.safe) {
+      cur!.push([s.x, s.z])
+    } else if (prev.safe && !s.safe) {
+      cur!.push(bisect(prev.x, prev.z, s.x, s.z, true))
+      runs.push(cur!)
+      cur = null
+    } else if (!prev.safe && s.safe) {
+      cur = [bisect(prev.x, prev.z, s.x, s.z, false), [s.x, s.z]]
+    }
+  }
+  if (cur) runs.push(cur)
+
+  // Keep segments >= minLen and simplify colinear dense samples lightly while keeping exact endpoints
+  const out: Vec2[][] = []
+  for (const run of runs) {
+    if (run.length < 2) continue
+    const rc = polylineCumLen(run)
+    if (rc[rc.length - 1] < minLen) continue
+    const compact: Vec2[] = [run[0]]
+    for (let i = 1; i < run.length - 1; i++) {
+      const a = compact[compact.length - 1]
+      const b = run[i]
+      const c = run[i + 1]
+      const area = Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]))
+      const seg = Math.hypot(c[0] - a[0], c[1] - a[1])
+      if (seg > 1e-4 && area / seg > 0.015) compact.push(b)
+      else if (Math.hypot(b[0] - a[0], b[1] - a[1]) >= 2.2) compact.push(b)
+    }
+    compact.push(run[run.length - 1])
+    out.push(compact)
+  }
+  return out
+}
+
+function closestDistOnPolylineToLine(pts: Vec2[], target: Vec2[]): number {
+  const cum = polylineCumLen(pts)
+  const total = cum[cum.length - 1]
+  let bestD = Infinity
+  let bestS = total * 0.5
+  const steps = Math.max(16, Math.ceil(total / 0.5))
+  for (let i = 0; i <= steps; i++) {
+    const s = (i / steps) * total
+    const p = samplePolylineAt(pts, cum, s)
+    const d = distToPolyline(p.x, p.z, target)
+    if (d < bestD) {
+      bestD = d
+      bestS = s
+    }
+  }
+  return bestS
+}
+
+// Verified exact non-overlapping polygons (0.00 m^2 overlap vs queretaro.json, northRoad, southRoad, river)
+const GLORIETA_ISLAND_POLY: Vec2[] = [
+  [-928.0, -645.38], [-928.94, -642.48], [-928.85, -635.87], [-927.29, -624.79],
+  [-926.35, -622.61], [-921.48, -617.96], [-916.92, -615.37], [-911.12, -613.85],
+  [-908.46, -615.33], [-905.3, -624.87], [-904.67, -632.57], [-906.05, -643.79],
+  [-908.92, -652.61], [-911.48, -656.03], [-923.7, -652.23], [-924.67, -651.78]
+]
+// Slightly expanded mask so inner-oval bridge parapets open cleanly onto the plaza ring
+const GLORIETA_ISLAND_SKIP_POLY: Vec2[] = [
+  [-929.4, -646.0], [-930.3, -642.6], [-930.2, -635.7], [-928.5, -624.3],
+  [-927.4, -621.7], [-922.0, -616.8], [-917.2, -614.2], [-910.9, -612.8],
+  [-907.4, -614.6], [-904.1, -624.6], [-903.4, -632.6], [-904.8, -644.1],
+  [-907.9, -653.4], [-911.2, -657.2], [-924.1, -653.3], [-925.5, -652.6]
+]
+const GLORIETA_LAWN_POLY: Vec2[] = [
+  [-926.29, -644.66], [-927.09, -642.2], [-927.01, -636.01], [-925.49, -625.29],
+  [-924.8, -623.69], [-920.37, -619.45], [-916.21, -617.1], [-911.37, -615.83],
+  [-909.99, -616.6], [-907.12, -625.24], [-906.53, -632.53], [-907.86, -643.38],
+  [-910.59, -651.75], [-912.18, -653.88], [-923.03, -650.51]
+]
+// Exact OSM node 10777195069 ("Monumento Ignacio Pérez", public/data/monumentos_centro.json)
+const MONUMENTO_IGNACIO_PEREZ_POS: Vec2 = [-917.3, -636.7]
+const MONUMENTO_IGNACIO_PEREZ_YAW = -0.28 // facing NNE toward San Miguel de Allende / Dolores
+
+const GLORIETA_MEDIANS: Vec2[][] = [
+  // East of corregidora_link (north of river)
+  [[-868.0, -657.33], [-874.05, -658.26], [-885.91, -658.71], [-886.53, -656.72], [-887.29, -647.71], [-886.97, -647.71], [-886.94, -646.35], [-878.13, -646.54], [-868.0, -645.21]],
+  // East of corregidora_link (south of river)
+  [[-868.0, -635.09], [-878.92, -636.62], [-885.93, -636.44], [-884.12, -628.41], [-879.83, -623.14], [-879.88, -623.73], [-868.0, -624.2]],
+  // West of corregidora_w (south of river)
+  [[-956.0, -596.0], [-940.58, -596.0], [-922.37, -607.48], [-927.08, -610.28], [-924.5, -614.06], [-927.54, -610.64], [-934.24, -617.2], [-936.55, -622.53], [-945.46, -618.81], [-956.0, -613.35]],
+  // West of corregidora_w (north of river)
+  [[-956.0, -624.55], [-949.6, -627.85], [-937.98, -632.55], [-938.35, -635.44], [-938.45, -643.14], [-933.7, -643.2], [-938.22, -644.67], [-937.86, -645.77], [-956.0, -635.54]],
+  // Between corregidora_e and corregidora_link (south of river)
+  [[-895.31, -634.55], [-895.17, -632.21], [-895.87, -623.61], [-900.18, -623.88], [-896.04, -622.67], [-896.79, -620.11], [-886.12, -622.81], [-888.78, -626.28], [-886.82, -627.78], [-889.61, -627.13], [-891.55, -635.44]],
+  // Between corregidora_e and corregidora_link (north of river)
+  [[-892.63, -645.35], [-892.67, -647.61], [-889.8, -647.7], [-892.29, -647.91], [-891.49, -657.41], [-889.0, -657.2], [-891.39, -657.95], [-891.21, -658.53], [-900.96, -657.83], [-904.7, -654.9], [-900.24, -656.53], [-898.23, -651.0], [-896.55, -644.53]]
+]
+
+// Exact non-overlapping BQ distributor transition medians (0.00 m^2 overlap vs all queretaro.json roads & river)
+const BQ_TRANSITION_MEDIANS: Vec2[][] = [
+  // River-end C-shaped apron hugging bqCulvert west of BQ lateral
+  [[866.0, -797.1], [880.2, -798.91], [880.39, -798.03], [880.3, -798.92], [885.84, -799.51], [903.27, -807.88], [916.16, -816.41], [918.28, -818.76], [918.59, -820.38], [918.42, -823.84], [913.04, -839.96], [910.21, -843.98], [909.44, -844.16], [902.09, -839.2], [894.39, -835.41], [886.23, -832.79], [869.89, -830.34], [866.0, -830.14], [866.0, -815.15], [874.33, -815.98], [880.95, -818.13], [887.62, -821.32], [908.48, -832.94], [913.32, -824.26], [892.32, -812.56], [884.95, -809.02], [876.46, -806.24], [866.0, -805.21]],
+  // South triangle between BQ lateral and Av. Universidad east
+  [[924.0, -820.25], [923.56, -821.18], [922.84, -816.48], [919.35, -812.54], [905.88, -803.62], [900.62, -801.09], [924.0, -803.65]],
+  // Highway median sliver between BQ lateral (S) and BQ west carriageway (T)
+  [[912.0, -858.0], [912.0, -852.98], [912.54, -852.19], [920.44, -855.19], [930.47, -828.76], [940.97, -806.64], [942.94, -806.94], [924.21, -858.0]],
+  // Central median strip between BQ west (T) and BQ east (T) carriageways
+  [[937.04, -862.0], [956.5, -808.98], [959.82, -809.49], [941.93, -862.0]]
+]
+
+function buildPolygonSkirtGeometry(
+  poly: Vec2[],
+  yBot: number,
+  yTop: number,
+  sampleY: (x: number, z: number) => number,
+  uvScale = 4.0
+): THREE.BufferGeometry {
+  const pos: number[] = []
+  const uv: number[] = []
+  const n = poly.length
+  // Determine signed area so skirt faces point strictly outward
+  let area2 = 0
+  for (let i = 0; i < n; i++) {
+    const a = poly[i]
+    const b = poly[(i + 1) % n]
+    area2 += a[0] * b[1] - b[0] * a[1]
+  }
+  const flip = area2 > 0
+  let cumU = 0
+  for (let i = 0; i < n; i++) {
+    const a = poly[flip ? (n - i) % n : i]
+    const b = poly[flip ? (n - i - 1 + n) % n : (i + 1) % n]
+    const ya = sampleY(a[0], a[1])
+    const yb = sampleY(b[0], b[1])
+    const segLen = Math.hypot(b[0] - a[0], b[1] - a[1])
+    const u0 = cumU / uvScale
+    const u1 = (cumU + segLen) / uvScale
+    cumU += segLen
+    const v0 = 0
+    const v1 = Math.max(0.1, (yTop - yBot) / uvScale)
+    pos.push(
+      a[0], ya + yBot, a[1],
+      b[0], yb + yBot, b[1],
+      b[0], yb + yTop, b[1],
+      a[0], ya + yBot, a[1],
+      b[0], yb + yTop, b[1],
+      a[0], ya + yTop, a[1]
+    )
+    uv.push(u0, v0, u1, v0, u1, v1, u0, v0, u1, v1, u0, v1)
+  }
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+  geo.computeVertexNormals()
+  return geo
+}
+
+
 function polylineNormals(pts: Vec2[]): Vec2[] {
   const norms: Vec2[] = []
   for (let i = 0; i < pts.length; i++) {
@@ -602,10 +809,12 @@ function buildPolylineRibbonGeometry(
   sampleY: (x: number, z: number) => number,
   vScale: number,
   u0 = 0,
-  u1 = 1
+  u1 = 1,
+  endTaper?: { lengthM: number; endYOff: number }
 ): THREE.BufferGeometry {
   const norms = polylineNormals(pts)
   const cum = polylineCumLen(pts)
+  const totalLen = cum[cum.length - 1]
   const pos: number[] = []
   const uv: number[] = []
 
@@ -613,12 +822,22 @@ function buildPolylineRibbonGeometry(
     const [x, z] = pts[i]
     const [nx, nz] = norms[i]
     const cy = sampleY(x, z)
+    let lyOff = leftYOff
+    let ryOff = rightYOff
+    if (endTaper && endTaper.lengthM > 0.1) {
+      const rem = totalLen - cum[i]
+      if (rem < endTaper.lengthM) {
+        const t = 1 - Math.max(0, rem) / endTaper.lengthM
+        lyOff = leftYOff + (endTaper.endYOff - leftYOff) * t
+        ryOff = rightYOff + (endTaper.endYOff - rightYOff) * t
+      }
+    }
     return {
       lx: x + nx * leftOff,
-      ly: cy + leftYOff,
+      ly: cy + lyOff,
       lz: z + nz * leftOff,
       rx: x + nx * rightOff,
-      ry: cy + rightYOff,
+      ry: cy + ryOff,
       rz: z + nz * rightOff,
       v: cum[i] / vScale
     }
@@ -1177,7 +1396,7 @@ export function buildUniversidadSlice(
     capGeo.dispose()
   }
 
-  // East end: Blvd. Bernardo Quintana arched stone culvert portal (`x ≈ +910.9`) batched into StaticBatcher!
+  // East end: Blvd. Bernardo Quintana arched stone culvert portal, wing-walls & retaining abutments (`x ≈ +910.9`)
   if (data.bqCulvert) {
     const bc = data.bqCulvert
     const gy = sampleY(bc.x, bc.z)
@@ -1192,43 +1411,77 @@ export function buildUniversidadSlice(
       mat: THREE.Material,
       geo: THREE.BufferGeometry,
       lx: number, ly: number, lz: number,
-      castShadow = false
+      castShadow = false,
+      rotY = 0
     ) => {
       const lm = new THREE.Matrix4().makeTranslation(lx, ly, lz)
+      if (rotY !== 0) lm.multiply(new THREE.Matrix4().makeRotationY(rotY))
       tmpM.multiplyMatrices(portalMat4, lm)
       addStaticGeo(bc.x, matKey, mat, geo, { matrix: tmpM, castShadow, receiveShadow: true, noPs1Snap: false })
       geo.dispose()
     }
 
-    const outerW = bc.width + 1.8
+    const outerW = bc.width + 2.6
     const floorDepth = Math.abs(floorY)
-    const archR = 2.65
+    const archR = 2.20
     const archSpringY = -2.35
+    // Arch crown sits at y = -0.15 m (2.15 m clearance above water -2.30 m, strictly below road grade 0.00 m!)
+    // Keep archHole STRICTLY INSIDE portalShape on every edge so earcut always carves the open vault!
     const portalShape = new THREE.Shape()
-    portalShape.moveTo(-outerW * 0.5, -floorDepth - 0.1)
-    portalShape.lineTo(outerW * 0.5, -floorDepth - 0.1)
-    portalShape.lineTo(outerW * 0.5, 0.72)
-    portalShape.lineTo(-outerW * 0.5, 0.72)
+    portalShape.moveTo(-outerW * 0.5, -floorDepth - 0.35)
+    portalShape.lineTo(outerW * 0.5, -floorDepth - 0.35)
+    portalShape.lineTo(outerW * 0.5, 0.92)
+    portalShape.lineTo(-outerW * 0.5, 0.92)
     portalShape.closePath()
     const archHole = new THREE.Path()
-    archHole.moveTo(-archR, -floorDepth - 0.15)
+    archHole.moveTo(-archR, -floorDepth + 0.02)
     archHole.lineTo(-archR, archSpringY)
     archHole.absarc(0, archSpringY, archR, Math.PI, 0, true)
-    archHole.lineTo(archR, -floorDepth - 0.15)
+    archHole.lineTo(archR, -floorDepth + 0.02)
     archHole.closePath()
     portalShape.holes.push(archHole)
 
-    addPortalPart('archStone', archStoneMat, new THREE.ExtrudeGeometry(portalShape, { depth: 1.35, bevelEnabled: false, curveSegments: 16 }), 0, 0, -0.75, true)
-    addPortalPart('ochre', ochreCapMat, new THREE.BoxGeometry(outerW + 0.25, 0.18, 1.55), 0, 0.81, -0.07, false)
-    addPortalPart('iron', ironMat, new THREE.BoxGeometry(outerW, 0.06, 0.06), 0, 1.48, -0.58)
-    for (let px = -outerW * 0.45; px <= outerW * 0.46; px += 1.2) {
-      addPortalPart('iron', ironMat, new THREE.CylinderGeometry(0.03, 0.03, 0.62, 6), px, 1.18, -0.58)
+    // Main masonry headwall & dark deep culvert tunnel chamber (strictly west of BQ lateral!)
+    addPortalPart('archStone', archStoneMat, new THREE.ExtrudeGeometry(portalShape, { depth: 1.85, bevelEnabled: false, curveSegments: 16 }), 0, 0, -1.05, true)
+    addPortalPart('ochre', ochreCapMat, new THREE.BoxGeometry(outerW + 0.35, 0.20, 2.05), 0, 1.02, -0.12, false)
+    // 4 concrete/stone abutment pilasters framing the culvert arch
+    for (const px of [-outerW * 0.46, -archR - 0.52, archR + 0.52, outerW * 0.46]) {
+      addPortalPart('whiteCurb', whiteCurbMat, new THREE.BoxGeometry(0.62, floorDepth + 1.15, 0.55), px, -floorDepth * 0.5 + 0.45, -1.18, true)
+      addPortalPart('ochre', ochreCapMat, new THREE.BoxGeometry(0.76, 0.16, 0.72), px, 1.10, -1.18, false)
     }
-    addPortalPart('headwall', headwallMat, new THREE.BoxGeometry(archR * 2.08, 3.6, 6.5), 0, -1.35, 2.95)
-    for (let gx = -archR + 0.42; gx <= archR - 0.42; gx += 0.62) {
-      addPortalPart('iron', ironMat, new THREE.CylinderGeometry(0.035, 0.035, floorDepth + 0.35, 5), gx, -floorDepth * 0.5 - 0.1, -0.25)
+    // Wrought-iron guardrail crowning the culvert portal (never crossing BQ lateral!)
+    addPortalPart('iron', ironMat, new THREE.BoxGeometry(outerW, 0.07, 0.07), 0, 1.68, -0.82)
+    addPortalPart('iron', ironMat, new THREE.BoxGeometry(outerW, 0.04, 0.04), 0, 1.38, -0.82)
+    for (let px = -outerW * 0.45; px <= outerW * 0.46; px += 1.15) {
+      addPortalPart('iron', ironMat, new THREE.CylinderGeometry(0.032, 0.032, 0.62, 6), px, 1.38, -0.82)
     }
-    addPortalPart('iron', ironMat, new THREE.BoxGeometry(archR * 1.92, 0.07, 0.07), 0, -1.95, -0.25)
+    // Dark arched inner cavern plug strictly inside the masonry arch curve (top = -0.13 m, recessed 1.63 m!)
+    // Zero box protruding above the road lateral surface!
+    const darkArchShape = new THREE.Shape()
+    darkArchShape.moveTo(-archR - 0.02, -floorDepth + 0.01)
+    darkArchShape.lineTo(-archR - 0.02, archSpringY)
+    darkArchShape.absarc(0, archSpringY, archR + 0.02, Math.PI, 0, true)
+    darkArchShape.lineTo(archR + 0.02, -floorDepth + 0.01)
+    darkArchShape.closePath()
+    addPortalPart('headwall', headwallMat, new THREE.ShapeGeometry(darkArchShape, 16), 0, 0, 0.58, false)
+    // Dark interior arch barrel liner between front bars and rear plug for 3D depth (strictly below road grade!)
+    const archBarrelGeo = new THREE.CylinderGeometry(archR - 0.01, archR - 0.01, 1.60, 16, 1, true, 0, Math.PI)
+    archBarrelGeo.rotateZ(Math.PI / 2)
+    archBarrelGeo.rotateY(Math.PI / 2)
+    addPortalPart('headwall', headwallMat, archBarrelGeo, 0, archSpringY, -0.22, false)
+    for (let gx = -archR + 0.36; gx <= archR - 0.36; gx += 0.58) {
+      const archTopAtX = archSpringY + Math.sqrt(Math.max(0.04, archR * archR - gx * gx)) - 0.04
+      const barBot = -floorDepth + 0.02
+      const barH = Math.max(0.35, archTopAtX - barBot)
+      addPortalPart('iron', ironMat, new THREE.CylinderGeometry(0.036, 0.036, barH, 5), gx, barBot + barH * 0.5, -0.62)
+    }
+    addPortalPart('iron', ironMat, new THREE.BoxGeometry(archR * 1.94, 0.08, 0.08), 0, -1.92, -0.62)
+    // Flared masonry retaining wing-walls sloping cleanly west along both riverbanks
+    for (const sgn of [-1, 1]) {
+      const wx = sgn * (outerW * 0.5 - 0.35)
+      addPortalPart('stoneWall', stoneWallMat, new THREE.BoxGeometry(0.55, floorDepth + 0.90, 4.6), wx + sgn * 0.45, -floorDepth * 0.5 + 0.32, -2.95, true, sgn * -0.22)
+      addPortalPart('ochre', ochreCapMat, new THREE.BoxGeometry(0.68, 0.16, 4.7), wx + sgn * 0.45, 0.84, -2.95, false, sgn * -0.22)
+    }
   }
 
   // Animated olive-green Río Querétaro water surface
@@ -1282,10 +1535,104 @@ export function buildUniversidadSlice(
     }
   }
   for (const fw of data.footways) {
+    // Skip riverside andadores inside the solid Glorieta oval plaza so nothing pokes through
+    const midPt = fw.pts[Math.floor(fw.pts.length / 2)]
+    if (fw.source === 'andador' && pointInPoly2D(midPt[0], midPt[1], GLORIETA_ISLAND_SKIP_POLY)) continue
     const hw = fw.width * 0.5
     const g = buildPolylineRibbonGeometry(fw.pts, -hw, hw, 0.105, 0.105, sampleY, 3.6, 0, fw.width / 3.6)
-    addStaticGeo(fw.pts[Math.floor(fw.pts.length / 2)][0], 'paver', paverMat, g)
+    addStaticGeo(midPt[0], 'paver', paverMat, g)
     g.dispose()
+  }
+
+  // ---------------- 2b. Glorieta Corregidora × Universidad Island Plaza & Medians ----------------
+  {
+    const glCx = MONUMENTO_IGNACIO_PEREZ_POS[0]
+    // Solid structural oval plaza slab bridging over the river (matches real Querétaro!)
+    const plazaTop = buildParkPolygonMesh(GLORIETA_ISLAND_POLY, 0.20, sampleY, paverMat, 3.4)
+    if (plazaTop) {
+      addStaticGeo(glCx, 'paver', paverMat, plazaTop.geometry)
+      plazaTop.geometry.dispose()
+    }
+    const plazaSkirt = buildPolygonSkirtGeometry(GLORIETA_ISLAND_POLY, -3.20, 0.20, sampleY, 3.6)
+    addStaticGeo(glCx, 'stoneWall', stoneWallMat, plazaSkirt)
+    plazaSkirt.dispose()
+
+    // Raised carved ochre/cantera perimeter curb around the oval island
+    const closedIsland: Vec2[] = [...GLORIETA_ISLAND_POLY, GLORIETA_ISLAND_POLY[0]]
+    const glCurbG = buildPolylineBoxGeometry(closedIsland, 0.24, 0.16, 0.30, sampleY, 4.0, 1.0)
+    addStaticGeo(glCx, 'ochre', ochreCapMat, glCurbG)
+    glCurbG.dispose()
+
+    // Inner manicured oval lawn
+    const glLawn = buildParkPolygonMesh(GLORIETA_LAWN_POLY, 0.238, sampleY, parkLawnMat, 6.2)
+    if (glLawn) {
+      addStaticGeo(glCx, 'lawn', parkLawnMat, glLawn.geometry)
+      glLawn.geometry.dispose()
+    }
+
+    // Two dark stone-arched river culvert mouths on the west & east faces beneath the oval
+    for (const [cx, cz, dirX, dirZ] of [
+      [-928.5, -630.6, -0.96, 0.28],
+      [-905.3, -636.9, 0.96, -0.28]
+    ] as [number, number, number, number][]) {
+      const m4 = new THREE.Matrix4()
+      tmpEuler.set(0, Math.atan2(dirX, dirZ), 0)
+      tmpQuat.setFromEuler(tmpEuler)
+      tmpPos.set(cx, sampleY(cx, cz), cz)
+      m4.compose(tmpPos, tmpQuat, unitScale)
+      const mouthGeo = new THREE.BoxGeometry(5.6, 2.85, 0.85)
+      tmpM.multiplyMatrices(m4, new THREE.Matrix4().makeTranslation(0, -1.65, 0.0))
+      addStaticGeo(cx, 'headwall', headwallMat, mouthGeo, { matrix: tmpM, receiveShadow: false, noPs1Snap: false })
+      mouthGeo.dispose()
+    }
+
+    // 6 symmetric stone-rimmed geometric flowerbeds flanking Monumento Ignacio Pérez
+    for (let k = 0; k < 6; k++) {
+      const ang = (k / 6) * Math.PI * 2 + Math.PI / 6
+      const fx = MONUMENTO_IGNACIO_PEREZ_POS[0] + Math.cos(ang) * 6.0
+      const fz = MONUMENTO_IGNACIO_PEREZ_POS[1] + Math.sin(ang) * 7.8
+      if (!pointInPoly2D(fx, fz, GLORIETA_LAWN_POLY)) continue
+      const fgy = sampleY(fx, fz) + 0.24
+      tmpEuler.set(0, -0.22, 0)
+      tmpQuat.setFromEuler(tmpEuler)
+      tmpPos.set(fx, fgy + 0.09, fz)
+      tmpM.compose(tmpPos, tmpQuat, unitScale)
+      const bedBorder = new THREE.BoxGeometry(1.75, 0.18, 1.75)
+      const bedSoil = new THREE.BoxGeometry(1.42, 0.12, 1.42)
+      addStaticGeo(glCx, 'whiteCurb', whiteCurbMat, bedBorder, { matrix: tmpM })
+      tmpPos.set(fx, fgy + 0.145, fz)
+      tmpM.compose(tmpPos, tmpQuat, unitScale)
+      addStaticGeo(glCx, 'soil', soilMat, bedSoil, { matrix: tmpM })
+      bedBorder.dispose(); bedSoil.dispose()
+    }
+
+    // Surrounding 6 interior medians (east/west of Corregidora oval & between corregidora_e/link)
+    for (const poly of GLORIETA_MEDIANS) {
+      const mCx = poly.reduce((s, p) => s + p[0], 0) / poly.length
+      const mLawn = buildParkPolygonMesh(poly, 0.075, sampleY, parkLawnMat, 6.0)
+      if (mLawn) {
+        addStaticGeo(mCx, 'lawn', parkLawnMat, mLawn.geometry)
+        mLawn.geometry.dispose()
+      }
+      const closedM: Vec2[] = [...poly, poly[0]]
+      const curbG = buildPolylineBoxGeometry(closedM, 0.14, 0.0, 0.185, sampleY, 4.0, 1.0)
+      addStaticGeo(mCx, 'whiteCurb', whiteCurbMat, curbG)
+      curbG.dispose()
+    }
+  }
+
+  // ---------------- 2c. BQ Distributor Transition Medians & Curbs (0 walls on BQ!) ----------------
+  for (const poly of BQ_TRANSITION_MEDIANS) {
+    const mCx = poly.reduce((s, p) => s + p[0], 0) / poly.length
+    const mLawn = buildParkPolygonMesh(poly, 0.072, sampleY, parkLawnMat, 6.5)
+    if (mLawn) {
+      addStaticGeo(mCx, 'lawn', parkLawnMat, mLawn.geometry)
+      mLawn.geometry.dispose()
+    }
+    const closedM: Vec2[] = [...poly, poly[0]]
+    const curbG = buildPolylineBoxGeometry(closedM, 0.14, 0.0, 0.18, sampleY, 4.5, 1.0)
+    addStaticGeo(mCx, 'whiteCurb', whiteCurbMat, curbG)
+    curbG.dispose()
   }
 
   // ---------------- 3. Stone Parapet (pretil), Ochre Coping & Wrought-Iron Railings (batched) ----------------
@@ -1298,7 +1645,10 @@ export function buildUniversidadSlice(
 
   for (const pr of data.parapets) {
     if (pr.pts.length < 2) continue
-    const cx = pr.pts[Math.floor(pr.pts.length / 2)][0]
+    // Skip river parapets buried inside the solid Glorieta oval plaza
+    const pMid = pr.pts[Math.floor(pr.pts.length / 2)]
+    if (pointInPoly2D(pMid[0], pMid[1], GLORIETA_ISLAND_SKIP_POLY)) continue
+    const cx = pMid[0]
     const wG = buildPolylineBoxGeometry(pr.pts, 0.21, -0.35, 0.62, sampleY, 3.4, 1.8)
     const cG = buildPolylineBoxGeometry(pr.pts, 0.25, 0.62, 0.76, sampleY, 4.0, 1.0)
     const tG = buildPolylineBoxGeometry(pr.pts, 0.025, 1.38, 1.43, sampleY, 4.0, 1.0)
@@ -1325,11 +1675,29 @@ export function buildUniversidadSlice(
     }
   }
 
-  // ---------------- 4. Crisp HD PBR Asphalt Carriageways ----------------
+  // ---------------- 4. Crisp HD PBR Asphalt Carriageways & Flush BQ End Tapers ----------------
   const rHalf = cs.roadHalfW
   for (const rPts of [data.northRoad, data.southRoad]) {
+    // Subdivide final east stretch internally so the road slopes down smoothly from +0.142 to +0.026 with ZERO overhang!
+    const taperedPts: Vec2[] = [...rPts]
+    if (taperedPts.length >= 2) {
+      const pPrev = taperedPts[taperedPts.length - 2]
+      const pEnd = taperedPts[taperedPts.length - 1]
+      const segL = Math.hypot(pEnd[0] - pPrev[0], pEnd[1] - pPrev[1])
+      if (segL > 10.0) {
+        taperedPts.pop()
+        for (const back of [9.0, 6.0, 3.0]) {
+          const f = 1 - back / segL
+          taperedPts.push([pPrev[0] + (pEnd[0] - pPrev[0]) * f, pPrev[1] + (pEnd[1] - pPrev[1]) * f])
+        }
+        taperedPts.push(pEnd)
+      }
+    }
     const roadMesh = new THREE.Mesh(
-      buildPolylineRibbonGeometry(rPts, -rHalf, rHalf, 0.142, 0.142, sampleY, 14.0, 0, 1),
+      buildPolylineRibbonGeometry(
+        taperedPts, -rHalf, rHalf, 0.142, 0.142, sampleY, 14.0, 0, 1,
+        { lengthM: 9.0, endYOff: 0.026 }
+      ),
       roadMat
     )
     roadMesh.receiveShadow = true
@@ -1389,6 +1757,18 @@ export function buildUniversidadSlice(
     }
   }
 
+  // Add ornamental grass tufts inside the 6 Glorieta flowerbeds
+  for (let k = 0; k < 6; k++) {
+    const ang = (k / 6) * Math.PI * 2 + Math.PI / 6
+    const fx = MONUMENTO_IGNACIO_PEREZ_POS[0] + Math.cos(ang) * 6.0
+    const fz = MONUMENTO_IGNACIO_PEREZ_POS[1] + Math.sin(ang) * 7.8
+    if (!pointInPoly2D(fx, fz, GLORIETA_LAWN_POLY)) continue
+    const fgy = sampleY(fx, fz) + 0.38
+    for (const [ox, oz] of [[-0.36, -0.36], [0.36, -0.36], [-0.36, 0.36], [0.36, 0.36], [0, 0]] as [number, number][]) {
+      grassEntries.push({ x: fx + ox, y: fgy, z: fz + oz, s: 0.72 + gRand() * 0.25, yaw: gRand() * Math.PI * 2 })
+    }
+  }
+
   const tuftGeo = createFountainGrassGeometry()
   const tuftInst = new THREE.InstancedMesh(tuftGeo, grassBladeMat, grassEntries.length)
   const tuftColor = new THREE.Color()
@@ -1436,55 +1816,98 @@ export function buildUniversidadSlice(
     if (blen < 1.0) continue
     const brMidX = brPts[Math.floor(brPts.length / 2)][0]
 
+    // Bridge road/pedestrian deck connects seamlessly right up to northRoad / southRoad edges
     const deckGeo = buildPolylineRibbonGeometry(brPts, -hw, hw, deckY, deckY, sampleY, isVeh ? 12.0 : 3.4, 0, isVeh ? 1 : br.width / 3.4)
     addStaticGeo(brMidX, isVeh ? 'bridgeRoad' : 'paver', isVeh ? bridgeRoadMat : paverMat, deckGeo)
     deckGeo.dispose()
+
+    // Programmatic clipping: 0 vertices of parapet, coping, handrail, post, or arch intrude into northRoad / southRoad!
+    // Clear 0.42 m beyond roadHalfW so even the outermost 0.21 m coping corner stays >= roadHalfW + 0.21 m (> +0.15 m)!
+    const parapetClearDist = rHalf + 0.42
+    const sidewalkClearDist = rHalf + 0.12
+    const isOvalRingBridge = br.id === 'corregidora_w' || br.id === 'corregidora_e'
+    const riverCrossD = closestDistOnPolylineToLine(brPts, data.riverPts)
+    const riverMid = samplePolylineAt(brPts, bcum, riverCrossD)
 
     const norms = polylineNormals(brPts)
     for (const sgn of [-1, 1]) {
       if (sw > 0.1) {
         const swPts: Vec2[] = brPts.map(([x, z], i) => [x + norms[i][0] * sgn * (hw + sw * 0.5), z + norms[i][1] * sgn * (hw + sw * 0.5)])
-        const swG = buildPolylineBoxGeometry(swPts, sw * 0.5, -0.55, deckY + 0.14, sampleY, 3.6, 1.8)
-        addStaticGeo(brMidX, 'paver', paverMat, swG)
-        swG.dispose()
+        const safeSwRuns = clipPolylineOutsideRoads(swPts, data.northRoad, data.southRoad, sidewalkClearDist, 1.0)
+        for (const seg of safeSwRuns) {
+          const swG = buildPolylineBoxGeometry(seg, sw * 0.5, -0.55, deckY + 0.14, sampleY, 3.6, 1.8)
+          addStaticGeo(brMidX, 'paver', paverMat, swG)
+          swG.dispose()
+        }
       }
 
       const sideOff = hw + Math.max(0, sw - 0.16)
       const sidePts: Vec2[] = brPts.map(([x, z], i) => [x + norms[i][0] * sgn * sideOff, z + norms[i][1] * sgn * sideOff])
-      const bpG = buildPolylineBoxGeometry(sidePts, 0.17, -0.45, deckY + 0.50, sampleY, 3.5, 1.6)
-      const bcG = buildPolylineBoxGeometry(sidePts, 0.21, deckY + 0.50, deckY + 0.62, sampleY, 3.8, 1.0)
-      const brG = buildPolylineBoxGeometry(sidePts, 0.026, deckY + 1.16, deckY + 1.22, sampleY, 3.8, 1.0)
-      addStaticGeo(brMidX, 'stoneWall', stoneWallMat, bpG, { noPs1Snap: false })
-      addStaticGeo(brMidX, 'ochre', ochreCapMat, bcG, { noPs1Snap: false })
-      addStaticGeo(brMidX, 'iron', ironMat, brG, { receiveShadow: false, noPs1Snap: false })
-      bpG.dispose(); bcG.dispose(); brG.dispose()
+      const skipPoly = isOvalRingBridge ? GLORIETA_ISLAND_SKIP_POLY : undefined
+      const safeRailRuns = clipPolylineOutsideRoads(sidePts, data.northRoad, data.southRoad, parapetClearDist, 1.2, skipPoly)
+      for (const seg of safeRailRuns) {
+        const bpG = buildPolylineBoxGeometry(seg, 0.17, -0.45, deckY + 0.50, sampleY, 3.5, 1.6)
+        const bcG = buildPolylineBoxGeometry(seg, 0.21, deckY + 0.50, deckY + 0.62, sampleY, 3.8, 1.0)
+        const brG = buildPolylineBoxGeometry(seg, 0.026, deckY + 1.16, deckY + 1.22, sampleY, 3.8, 1.0)
+        addStaticGeo(brMidX, 'stoneWall', stoneWallMat, bpG, { noPs1Snap: false })
+        addStaticGeo(brMidX, 'ochre', ochreCapMat, bcG, { noPs1Snap: false })
+        addStaticGeo(brMidX, 'iron', ironMat, brG, { receiveShadow: false, noPs1Snap: false })
+        bpG.dispose(); bcG.dispose(); brG.dispose()
 
-      const sCum = polylineCumLen(sidePts)
-      const sLen = sCum[sCum.length - 1]
-      for (let d = 0.6; d < sLen - 0.5; d += 2.6) {
-        const s = samplePolylineAt(sidePts, sCum, d)
-        dummy.position.set(s.x, sampleY(s.x, s.z) + deckY + 0.62, s.z)
-        dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 0.85, 1); dummy.updateMatrix()
-        railPosts.push(dummy.matrix.clone())
+        const sCum = polylineCumLen(seg)
+        const sLen = sCum[sCum.length - 1]
+        for (let d = 0.6; d < sLen - 0.4; d += 2.6) {
+          const s = samplePolylineAt(seg, sCum, d)
+          dummy.position.set(s.x, sampleY(s.x, s.z) + deckY + 0.62, s.z)
+          dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 0.85, 1); dummy.updateMatrix()
+          railPosts.push(dummy.matrix.clone())
+        }
       }
 
-      const mid = samplePolylineAt(brPts, bcum, blen * 0.5)
-      tmpEuler.set(0, Math.atan2(-mid.tz, mid.tx), 0)
-      tmpQuat.setFromEuler(tmpEuler)
-      tmpPos.set(mid.x + (-mid.tz * sgn) * sideOff, sampleY(mid.x, mid.z) + 0.05, mid.z + (mid.tx * sgn) * sideOff)
-      tmpM.compose(tmpPos, tmpQuat, unitScale)
-      addStaticGeo(brMidX, 'archStone', archStoneMat, sharedArchGeo, { matrix: tmpM, noPs1Snap: false })
+      // Place side masonry arch centered on the ACTUAL river crossing (skip if any corner hits a road or glorieta oval!)
+      const archCx = riverMid.x + (-riverMid.tz * sgn) * sideOff
+      const archCz = riverMid.z + (riverMid.tx * sgn) * sideOff
+      const archTx = riverMid.tx
+      const archTz = riverMid.tz
+      const archNx = -riverMid.tz
+      const archNz = riverMid.tx
+      const archSafe = (() => {
+        if (isOvalRingBridge && pointInPoly2D(archCx, archCz, GLORIETA_ISLAND_SKIP_POLY)) return false
+        for (const u of [-5.9, 0, 5.9]) {
+          for (const v of [-0.31, 0.31]) {
+            const px = archCx + archTx * u + archNx * v
+            const pz = archCz + archTz * u + archNz * v
+            if (distToPolyline(px, pz, data.northRoad) < rHalf + 0.15) return false
+            if (distToPolyline(px, pz, data.southRoad) < rHalf + 0.15) return false
+          }
+        }
+        return true
+      })()
+      if (archSafe) {
+        tmpEuler.set(0, Math.atan2(-riverMid.tz, riverMid.tx), 0)
+        tmpQuat.setFromEuler(tmpEuler)
+        tmpPos.set(archCx, sampleY(riverMid.x, riverMid.z) + 0.05, archCz)
+        tmpM.compose(tmpPos, tmpQuat, unitScale)
+        addStaticGeo(brMidX, 'archStone', archStoneMat, sharedArchGeo, { matrix: tmpM, noPs1Snap: false })
+      }
     }
 
+    // Place crosswalks strictly outside northRoad / southRoad carriageways (never inside asphalt!)
     if (isVeh && blen > 10.0) {
-      for (const endD of [3.2, blen - 3.2]) {
-        const s = samplePolylineAt(brPts, bcum, endD)
-        tmpEuler.set(-Math.PI / 2, 0, -Math.atan2(s.tx, s.tz), 'XYZ')
-        tmpQuat.setFromEuler(tmpEuler)
-        tmpPos.set(s.x, sampleY(s.x, s.z) + deckY + 0.018, s.z)
-        const sc = new THREE.Vector3(br.width - 0.5, 1, 1)
-        tmpM.compose(tmpPos, tmpQuat, sc)
-        addStaticGeo(brMidX, 'crosswalk', crosswalkMat, cwPlaneGeo, { matrix: tmpM })
+      const safeDeckRuns = clipPolylineOutsideRoads(brPts, data.northRoad, data.southRoad, rHalf + 1.9, 4.0)
+      for (const srun of safeDeckRuns) {
+        const scCum = polylineCumLen(srun)
+        const scLen = scCum[scCum.length - 1]
+        const endTargets = scLen > 12.0 ? [1.8, scLen - 1.8] : [scLen * 0.5]
+        for (const endD of endTargets) {
+          const s = samplePolylineAt(srun, scCum, endD)
+          tmpEuler.set(-Math.PI / 2, 0, -Math.atan2(s.tx, s.tz), 'XYZ')
+          tmpQuat.setFromEuler(tmpEuler)
+          tmpPos.set(s.x, sampleY(s.x, s.z) + deckY + 0.018, s.z)
+          const sc = new THREE.Vector3(br.width - 0.5, 1, 1)
+          tmpM.compose(tmpPos, tmpQuat, sc)
+          addStaticGeo(brMidX, 'crosswalk', crosswalkMat, cwPlaneGeo, { matrix: tmpM })
+        }
       }
     }
   }
@@ -1525,7 +1948,8 @@ export function buildUniversidadSlice(
   const haloGeo = new THREE.PlaneGeometry(2.6, 2.6)
   const haloMatrices: THREE.Matrix4[] = []
   for (const l of data.lamps) {
-    const gy = sampleY(l.x, l.z) + 5.10
+    const onIsland = pointInPoly2D(l.x, l.z, GLORIETA_ISLAND_POLY)
+    const gy = sampleY(l.x, l.z) + (onIsland ? 5.26 : 5.10)
     const cx = Math.cos(l.yaw)
     const sz = Math.sin(l.yaw)
     // Lamp arms sit along local ±X
@@ -1680,14 +2104,15 @@ export function buildUniversidadSlice(
       }
     }
 
-    const [willowG, laurelG, jacG, lampG, benchG, bollardG, enamG] = await Promise.all([
+    const [willowG, laurelG, jacG, lampG, benchG, bollardG, enamG, monIgnacioG] = await Promise.all([
       tryLoad('./models/univ_tree_willow.glb'),
       tryLoad('./models/univ_tree_laurel.glb'),
       tryLoad('./models/univ_tree_jacaranda.glb'),
       tryLoad('./models/univ_lamp.glb'),
       tryLoad('./models/univ_bench.glb'),
       tryLoad('./models/univ_bollard.glb'),
-      tryLoad('./models/univ_puente_enamorados.glb')
+      tryLoad('./models/univ_puente_enamorados.glb'),
+      tryLoad('./models/monumento_ignacio_perez.glb')
     ])
 
     const willowM: THREE.Matrix4[] = []
@@ -1727,7 +2152,8 @@ export function buildUniversidadSlice(
         lampEmissiveMats.push(mat)
       }
       const lampMats = data.lamps.map((l) => {
-        dummy.position.set(l.x, sampleY(l.x, l.z) + 0.08, l.z)
+        const onIsland = pointInPoly2D(l.x, l.z, GLORIETA_ISLAND_POLY)
+        dummy.position.set(l.x, sampleY(l.x, l.z) + (onIsland ? 0.24 : 0.08), l.z)
         dummy.rotation.set(0, l.yaw, 0)
         dummy.scale.setScalar(1.0)
         dummy.updateMatrix()
@@ -1781,6 +2207,23 @@ export function buildUniversidadSlice(
         bridgeGroup.add(apron)
       }
       group.add(bridgeGroup)
+    }
+
+    // Hero Landmark: Monumento a Ignacio Pérez ("El jinete del destino") in Glorieta Corregidora × Universidad
+    if (monIgnacioG) {
+      const [mx, mz] = MONUMENTO_IGNACIO_PEREZ_POS
+      const monGroup = new THREE.Group()
+      monGroup.name = 'MonumentoIgnacioPerez'
+      monGroup.position.set(mx, sampleY(mx, mz) + 0.23, mz)
+      monGroup.rotation.y = MONUMENTO_IGNACIO_PEREZ_YAW
+      monIgnacioG.scene.traverse((obj) => {
+        const m = obj as THREE.Mesh
+        if (!m.isMesh) return
+        m.castShadow = m.name !== 'MonFountainWater'
+        m.receiveShadow = true
+      })
+      monGroup.add(monIgnacioG.scene)
+      group.add(monGroup)
     }
 
     if (lastMood) applyMood(lastMood)

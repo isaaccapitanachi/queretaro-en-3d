@@ -5,18 +5,31 @@ HD-first PBR -> PS1 derived (Etapa 8+), Santa Rosa/Zenea pattern: merged
 per-material collectors, packed 256px JPEG diffuse maps. Documentation,
 palette, layout and footprint audit: PLAZA_CONSTITUCION_FUENTES.md.
 
-Local frame (Blender, export_yup): origin = fountain centre game (-675, 152),
-X = game +x, Y = game -z, Z = up. Contents: elevated cantera slab over the
-plaza block (convex hull of parks pk[0..4] + 4 m, audited zero-overlap),
-edge steps, circular "ojo de agua" fountain mound with dancing jets, the
-golden globe pilasters, cube planters with shrubs, Nierman sculpture.
+FIX-PLAZAS:
+  - Fixed sign bug on outer edge benches (-fx*3.4 pushed ALL 8 edge benches
+    OUTSIDE the slab directly into Av. Corregidora, Calle Benito Juárez Sur,
+    Portal Bueno and Pino Suárez). Now placed strictly inward inside the slab.
+  - Trimmed SLAB_PTS back from vehicular road curbs so EVERY slab edge has
+    >= 2.35 m clearance from getRoadCarriagewayHalfWidth (r.w * 0.42 on S/P/T,
+    r.w * 0.41 on R/L/V) and even the outermost perimeter step nose sits
+    >= 1.35 m behind every vehicular road curb.
+  - Pulled entry bollards inward onto the slab top; shortened step ends at
+    chamfered corners; deepened retaining wall/step skirts to avoid floating
+    on downhill slopes.
+  - Enabled backface culling on all materials (doubleSided: false) and enforced
+    CCW ring winding before wall/slab triangulation.
+  - Automated clearance & point-in-slab assertions run before GLB export.
 
-Run headless: Blender --background --python scripts/blender/build_plaza_constitucion.py
-Or via Blender MCP exec(compile(open(...).read(), ...)).
+Local frame (Blender, export_yup): origin = fountain centre game (-675, 152),
+X = game +x, Y = game -z, Z = up.
+
+Run headless: /Applications/Blender.app/Contents/MacOS/Blender --background --python scripts/blender/build_plaza_constitucion.py
 """
 from __future__ import annotations
 
+import json
 import math
+import struct
 from pathlib import Path
 
 import bmesh
@@ -30,18 +43,118 @@ except NameError:
     ROOT = Path("/Users/user/Documents/Queretaro en 3D")
 OUT_GLB = ROOT / "public" / "models" / "plaza_constitucion.glb"
 TEX_DIR = ROOT / "refs" / "plaza_constitucion" / "tex_256"
+CITY_JSON = ROOT / "public" / "data" / "queretaro.json"
+
+CITY_DATA = json.loads(CITY_JSON.read_text())
 
 ORIGIN_X, ORIGIN_Z = -675.0, 152.0  # game fountain centre
-# Plaza slab polygon (game coords): convex hull of parks pk[0..4] buffered 4 m,
-# simplified (see PLAZA_CONSTITUCION_FUENTES.md §4; audited 0 overlaps).
-SLAB_PTS = [[-638.4, 157.9], [-658.2, 115.1], [-661.3, 114.9], [-699.2, 128.3],
-            [-712.2, 134.5], [-712.5, 138.2], [-693.0, 180.8], [-673.3, 183.4],
-            [-649.6, 173.2], [-638.7, 161.6]]
+# Trimmed plaza slab polygon (game coords): original hull clipped >= 2.35 m
+# behind every vehicular street carriageway half-width (Av. Corregidora,
+# Calle Benito Juárez Sur, Calle José María Pino Suárez).
+SLAB_PTS = [
+    [-657.48, 116.66],
+    [-661.30, 114.90],
+    [-699.20, 128.30],
+    [-710.52, 133.70],
+    [-690.05, 181.19],
+    [-673.30, 183.40],
+    [-649.60, 173.20],
+    [-639.27, 162.21],
+]
 SLAB_TOP = 0.55
 
 
-def B(gx, gz, z=0.0):
+def B(gx: float, gz: float, z: float = 0.0):
     return (gx - ORIGIN_X, -(gz - ORIGIN_Z), z)
+
+
+def G(bx: float, by: float):
+    return (ORIGIN_X + bx, ORIGIN_Z - by)
+
+
+def carriageway_hw(road: dict) -> float:
+    k = road["k"]
+    if k in ("T", "P", "S"):
+        return road["w"] * 0.42
+    if k == "D":
+        return road["w"] * 0.43
+    return road["w"] * 0.41
+
+
+def dist_pt_seg(px: float, pz: float, x1: float, z1: float, x2: float, z2: float) -> float:
+    dx, dz = x2 - x1, z2 - z1
+    l2 = dx * dx + dz * dz
+    if l2 < 1e-9:
+        return math.hypot(px - x1, pz - z1)
+    t = max(0.0, min(1.0, ((px - x1) * dx + (pz - z1) * dz) / l2))
+    return math.hypot(px - (x1 + t * dx), pz - (z1 + t * dz))
+
+
+def min_veh_clearance(gx: float, gz: float) -> tuple[float, str]:
+    best = (1e9, "")
+    for r in CITY_DATA["roads"]:
+        if r["k"] == "D":
+            continue
+        wh = carriageway_hw(r)
+        pts = r["p"]
+        for i in range(len(pts) - 1):
+            x1, z1 = pts[i]
+            x2, z2 = pts[i + 1]
+            d = dist_pt_seg(gx, gz, x1, z1, x2, z2) - wh
+            if d < best[0]:
+                best = (d, r.get("n", ""))
+    return best
+
+
+def signed_area(pts) -> float:
+    n = len(pts)
+    return 0.5 * sum(pts[i][0] * pts[(i + 1) % n][1] - pts[(i + 1) % n][0] * pts[i][1] for i in range(n))
+
+
+def point_in_poly(px: float, py: float, poly) -> bool:
+    inside = False
+    n = len(poly)
+    for i in range(n):
+        x1, y1 = poly[i]
+        x2, y2 = poly[(i + 1) % n]
+        if (y1 > py) != (y2 > py):
+            x_hit = x1 + (py - y1) * (x2 - x1) / (y2 - y1)
+            if px < x_hit:
+                inside = not inside
+    return inside
+
+
+def dist_to_poly_edges(px: float, py: float, poly) -> float:
+    return min(
+        dist_pt_seg(px, py, poly[i][0], poly[i][1], poly[(i + 1) % len(poly)][0], poly[(i + 1) % len(poly)][1])
+        for i in range(len(poly))
+    )
+
+
+def box_corners_bl(cx: float, cy: float, sx: float, sy: float, yaw: float):
+    ca, sa = math.cos(yaw), math.sin(yaw)
+    hx, hy = sx * 0.5, sy * 0.5
+    return [
+        (cx + ca * dx - sa * dy, cy + sa * dx + ca * dy)
+        for dx, dy in ((-hx, -hy), (hx, -hy), (hx, hy), (-hx, hy))
+    ]
+
+
+def polys_overlap(poly_a, poly_b, pad: float = 0.0) -> bool:
+    """Separating-axis test for two convex 2D polygons (rectangles)."""
+    def axes(p):
+        for i in range(len(p)):
+            dx = p[(i + 1) % len(p)][0] - p[i][0]
+            dy = p[(i + 1) % len(p)][1] - p[i][1]
+            ln = math.hypot(dx, dy)
+            if ln > 1e-6:
+                yield (-dy / ln, dx / ln)
+    for ax, ay in list(axes(poly_a)) + list(axes(poly_b)):
+        pa = [v[0] * ax + v[1] * ay for v in poly_a]
+        pb = [v[0] * ax + v[1] * ay for v in poly_b]
+        if max(pa) + pad <= min(pb) or max(pb) + pad <= min(pa):
+            return False
+    return True
 
 
 # ---------------------------------------------------------------- materials
@@ -65,6 +178,7 @@ def load_packed_image(path: Path):
 def textured_mat(name, tex_file, roughness=0.92):
     mat = bpy.data.materials.new(name)
     mat.use_nodes = True
+    mat.use_backface_culling = True
     bsdf = principled(mat)
     bsdf.inputs["Roughness"].default_value = roughness
     img = load_packed_image(TEX_DIR / tex_file)
@@ -79,6 +193,7 @@ def textured_mat(name, tex_file, roughness=0.92):
 def flat_mat(name, color, roughness=0.9, metallic=0.0, emissive=None):
     mat = bpy.data.materials.new(name)
     mat.use_nodes = True
+    mat.use_backface_culling = True
     bsdf = principled(mat)
     bsdf.inputs["Base Color"].default_value = (*color, 1.0)
     bsdf.inputs["Roughness"].default_value = roughness
@@ -197,6 +312,9 @@ class Collector:
             idx = list(tri)[::-1] if flip else list(tri)
             nf = bm.faces.new([vmap[i] for i in idx])
             nf.smooth = False
+            nf.normal_update()
+            if nf.normal.z < 0:
+                nf.normal_flip()
             for loop in nf.loops:
                 co = loop.vert.co
                 loop[uv_layer].uv = (co.x * 0.22, co.y * 0.22)
@@ -217,7 +335,6 @@ class Collector:
 # ---------------------------------------------------------------- build
 
 def clear_scene():
-    # NOTE: never read_factory_settings here — via MCP it kills the addon socket.
     for obj in list(bpy.data.objects):
         bpy.data.objects.remove(obj, do_unlink=True)
     for mesh in list(bpy.data.meshes):
@@ -248,13 +365,20 @@ def build():
     }
     c = Collector()
     ring = [B(gx, gz)[:2] for gx, gz in SLAB_PTS]
+    if signed_area(ring) < 0:
+        ring.reverse()
     ccx = sum(p[0] for p in ring) / len(ring)
     ccy = sum(p[1] for p in ring) / len(ring)
-
-    # Elevated cantera slab: retaining walls + paved top + edge steps
-    c.ring_walls("CanteraDark", ring, -0.45, SLAB_TOP)
-    c.triangulated("PavingDark", [ring], SLAB_TOP)
     n = len(ring)
+
+    # Track audited footprints (name, corners_bl)
+    audited_props: list[tuple[str, list[tuple[float, float]]]] = []
+    audited_steps: list[tuple[str, list[tuple[float, float]]]] = []
+
+    # Elevated cantera slab: deep retaining walls + paved top + tucked clean steps
+    # Outermost step nose is strictly +1.00 m from trimmed SLAB_PTS -> >= 1.35 m behind road curbs.
+    c.ring_walls("CanteraDark", ring, -0.85, SLAB_TOP)
+    c.triangulated("PavingDark", [ring], SLAB_TOP)
     for i in range(n):
         x1, y1 = ring[i]
         x2, y2 = ring[(i + 1) % n]
@@ -262,43 +386,58 @@ def build():
         if length < 20:
             continue
         mx, my = (x1 + x2) / 2, (y1 + y2) / 2
-        # outward normal (away from centroid)
         ex, ey = (x2 - x1) / length, (y2 - y1) / length
         nx, ny = -ey, ex
         if nx * (mx - ccx) + ny * (my - ccy) < 0:
-            nx, ny = -nx, -ny
+            nx, ny = -nx, -ny  # outward
         yaw = math.atan2(ey, ex)
-        c.box("CanteraLight", (mx + nx * 0.5, my + ny * 0.5, 0.18), (length, 1.0, 0.75), rot_z=yaw)
-        c.box("CanteraLight", (mx + nx * 1.45, my + ny * 1.45, 0.02), (length, 0.95, 0.42), rot_z=yaw)
+        step_len = max(6.0, length - 2.8)  # trim at chamfered corners
+        s1_cx, s1_cy = mx + nx * 0.25, my + ny * 0.25
+        s2_cx, s2_cy = mx + nx * 0.75, my + ny * 0.75
+        c.box("CanteraLight", (s1_cx, s1_cy, (-0.75 + 0.36) * 0.5), (step_len, 0.50, 1.11), rot_z=yaw)
+        c.box("CanteraLight", (s2_cx, s2_cy, (-0.75 + 0.18) * 0.5), (step_len, 0.50, 0.93), rot_z=yaw)
+        audited_steps.append((f"step_e{i}", box_corners_bl(s2_cx, s2_cy, step_len, 0.50, yaw)))
 
     # Fountain: annular basin + paved mound with water sheet + dancing jets
     c.cyl("CanteraDark", (0, 0, 0.98), 9.6, 0.9, segments=24)
     c.cyl("CanteraLight", (0, 0, 1.48), 9.9, 0.3, segments=24)
     c.cyl("Water", (0, 0, 1.34), 9.05, 0.14, segments=24)
-    c.cyl("PavingDark", (0, 0, 2.24), 8.4, 1.75, segments=24, radius_top=2.3)   # mound
-    c.cyl("Water", (0, 0, 2.20), 8.62, 1.62, segments=24, radius_top=2.48)      # water sheet
-    c.cyl("WhiteStone", (0, 0, 3.28), 1.5, 0.5, segments=12)                    # crown drum
-    c.cyl("JetWhite", (0, 0, 5.20), 0.52, 3.4, segments=10, radius_top=0.07)    # centre jet
-    for k in range(8):  # angled ring jets on the mound slope
+    c.cyl("PavingDark", (0, 0, 2.24), 8.4, 1.75, segments=24, radius_top=2.3)
+    c.cyl("Water", (0, 0, 2.20), 8.62, 1.62, segments=24, radius_top=2.48)
+    c.cyl("WhiteStone", (0, 0, 3.28), 1.5, 0.5, segments=12)
+    c.cyl("JetWhite", (0, 0, 5.20), 0.52, 3.4, segments=10, radius_top=0.07)
+    for k in range(8):
         a = math.radians(k * 45 + 22)
         tilt = 0.45
         dirx, diry, dirz = math.sin(tilt) * math.cos(a), math.sin(tilt) * math.sin(a), math.cos(tilt)
         bx, by, bz = dirx * 5.2, diry * 5.2, 2.75
         c.cyl("JetWhite", (bx + dirx * 0.9, by + diry * 0.9, bz + dirz * 0.9), 0.10, 2.0,
               segments=6, radius_top=0.03, rot_y=tilt, rot_z=a)
-    for k in range(12):  # small vertical jets near the basin rim
+    for k in range(12):
         a = math.radians(k * 30)
         c.cyl("JetWhite", (math.cos(a) * 7.9, math.sin(a) * 7.9, 1.95), 0.07, 1.15,
               segments=6, radius_top=0.02, rot_y=0.22, rot_z=a)
 
-    # Golden globe pilasters along the slab edges (inset toward centroid)
+    # 1. Fixed landmark props first (so secondary planters/benches avoid them)
+    placed_boxes: list[tuple[str, list[tuple[float, float]]]] = []
+
+    def can_place(corners, pad=0.35, min_edge=1.2) -> bool:
+        for cx, cy in corners:
+            if not point_in_poly(cx, cy, ring) or dist_to_poly_edges(cx, cy, ring) < min_edge:
+                return False
+        for _lbl, other in placed_boxes:
+            if polys_overlap(corners, other, pad=pad):
+                return False
+        return True
+
+    # Golden globe pilasters along the slab edges (inset 2.0 m inward from trimmed slab)
     def edge_points(inset_m, step=13.0):
         pts = []
         for i in range(n):
             x1, y1 = ring[i]
             x2, y2 = ring[(i + 1) % n]
             length = math.hypot(x2 - x1, y2 - y1)
-            if length < 4:
+            if length < 8:
                 continue
             ex, ey = (x2 - x1) / length, (y2 - y1) / length
             nx, ny = -ey, ex
@@ -308,22 +447,8 @@ def build():
             cnt = int(length // step)
             for s in range(cnt + 1):
                 t = (s + 0.5) / (cnt + 1)
-                pts.append((x1 + (x2 - x1) * t + nx * inset_m, y1 + (y2 - y1) * t + ny * inset_m))
+                pts.append((x1 + (x2 - x1) * t + nx * inset_m, y1 + (y2 - y1) * t + ny * inset_m, nx, ny))
         return pts
-
-    pillar_pts = edge_points(2.4)
-    for idx, (px, py) in enumerate(pillar_pts):
-        if math.hypot(px, py) < 13:
-            continue  # keep the fountain ring clear
-        c.box("GoldStone", (px, py, SLAB_TOP + 2.15), (0.55, 0.55, 4.3))
-        c.box("GoldStone", (px, py, SLAB_TOP + 4.42), (0.82, 0.82, 0.28))
-        c.cyl("GoldStone", (px, py, SLAB_TOP + 4.62), 0.12, 0.18, segments=8)
-        c.sphere("GlobeWhite", (px, py, SLAB_TOP + 4.95), (0.32, 0.32, 0.32))
-        if idx % 2 == 0:  # cube planter with shrub, offset inward
-            ix = px + (ccx - px) * 0.06
-            iy = py + (ccy - py) * 0.06
-            c.box("CanteraLight", (ix, iy, SLAB_TOP + 0.55), (1.9, 1.9, 1.1))
-            c.sphere("Hedge", (ix, iy, SLAB_TOP + 1.55), (1.0, 1.0, 0.78))
 
     # Leonardo Nierman sculpture (NE quadrant, abstract white forms)
     nx_, ny_, _ = B(-658, 134)
@@ -333,61 +458,135 @@ def build():
     c.cyl("WhiteStone", (nx_ + 0.8, ny_ + 0.35, SLAB_TOP + 1.9), 0.4, 2.8, segments=10, radius_top=0.06,
           rot_y=-0.3, rot_z=2.2)
     c.sphere("WhiteStone", (nx_ - 0.5, ny_ - 0.3, SLAB_TOP + 2.9), (0.85, 0.28, 1.55), rot_z=0.5)
+    nb = box_corners_bl(nx_, ny_, 3.4, 3.4, 0.0)
+    audited_props.append(("nierman", nb))
+    placed_boxes.append(("nierman", nb))
 
-    # ---- Detail pass: medallion ring, walkway bands, flower beds, benches,
-    # info booth, Qrobici docks, entry bollards (all on the slab top)
-    def yaw_facing(fx, fy):
-        return math.atan2(-fx, fy)
+    # Tourist info booth (SE quadrant, tucked strictly inside trimmed slab) + Qrobici dock row
+    bx_, by_, _ = B(-651.0, 166.0)
+    c.box("CanteraDark", (bx_, by_, SLAB_TOP + 0.15), (3.6, 3.0, 0.3))
+    c.box("CanteraLight", (bx_, by_, SLAB_TOP + 1.5), (3.2, 2.6, 2.1))
+    c.box("GoldStone", (bx_, by_, SLAB_TOP + 2.68), (3.9, 3.3, 0.18))
+    c.box("CanteraDark", (bx_, by_ - 1.32, SLAB_TOP + 1.9), (2.2, 0.1, 0.75))
+    c.box("CanteraDark", (bx_ - 1.62, by_, SLAB_TOP + 1.35), (0.1, 1.1, 1.9))
+    ib = box_corners_bl(bx_, by_, 3.9, 3.3, 0.0)
+    audited_props.append(("info_booth", ib))
+    placed_boxes.append(("info_booth", ib))
 
-    # concentric medallion around the fountain (dark ring + rosa band)
+    qx_, qy_, _ = B(-668, 176)
+    for qi in range(6):
+        c.cyl("CanteraDark", (qx_ + qi * 1.1 - 2.75, qy_, SLAB_TOP + 0.5), 0.09, 1.0, segments=8)
+    c.box("GoldStone", (qx_ - 2.75, qy_, SLAB_TOP + 1.15), (0.18, 0.5, 1.4))
+    c.box("CanteraLight", (qx_ - 2.75, qy_, SLAB_TOP + 1.9), (0.5, 0.16, 0.7))
+    qb = box_corners_bl(qx_, qy_, 6.0, 0.7, 0.0)
+    audited_props.append(("qrobici", qb))
+    placed_boxes.append(("qrobici", qb))
+
+    # Concentric medallion around the fountain
     c.cyl("CanteraDark", (0, 0, SLAB_TOP + 0.03), 12.7, 0.06, segments=28)
     c.cyl("CanteraRosa", (0, 0, SLAB_TOP + 0.045), 11.5, 0.06, segments=28)
 
-    # longest slab edges -> walkway entries + steps midlines
+    # Longest 4 slab edges -> walkway bands (reserved so beds/planters/benches stay off paths)
     edge_mid = []
     for i in range(n):
         x1, y1 = ring[i]
         x2, y2 = ring[(i + 1) % n]
         length = math.hypot(x2 - x1, y2 - y1)
         if length >= 24:
-            edge_mid.append(((x1 + x2) / 2, (y1 + y2) / 2, math.atan2(y2 - y1, x2 - x1), length))
+            edge_mid.append(((x1 + x2) / 2, (y1 + y2) / 2, math.atan2(y2 - y1, x2 - x1), length, i))
     edge_mid.sort(key=lambda e: -e[3])
-    for (mx, my, eyaw, _ln) in edge_mid[:4]:
-        # walkway band from medallion to this edge
-        dx, dy = mx, my
-        dist = math.hypot(dx, dy)
-        ux, uy = dx / dist, dy / dist
-        start_r = 12.4
-        end_r = dist - 1.2
-        if end_r - start_r < 3:
-            continue
-        cxm = ux * (start_r + end_r) / 2
-        cym = uy * (start_r + end_r) / 2
-        c.box("CanteraLight", (cxm, cym, SLAB_TOP + 0.045), ((end_r - start_r), 3.6, 0.09),
-              rot_z=math.atan2(uy, ux))
-        # entry bollards flanking the walkway mouth
-        px_, py_ = -uy, ux
-        for sgn in (-1, 1):
-            c.cyl("GoldStone", (mx + px_ * sgn * 2.1, my + py_ * sgn * 2.1, SLAB_TOP + 0.35), 0.09, 0.7, segments=8)
-        # long flower beds inset from this edge at 1/3 and 2/3 points
+    walkway_boxes = []
+    for (mx, my, eyaw, _ln, ei) in edge_mid[:4]:
         ex, ey = math.cos(eyaw), math.sin(eyaw)
-        nx2, ny2 = -ey, ex
-        if nx2 * (mx - ccx) + ny2 * (my - ccy) > 0:
-            nx2, ny2 = -nx2, -ny2  # inward
-        for t in (0.32, 0.68):
-            bx = ex * (t - 0.5) * _ln * 0.62 + mx + nx2 * 4.6
-            by = ey * (t - 0.5) * _ln * 0.62 + my + ny2 * 4.6
-            if math.hypot(bx, by) < 16:
-                continue
-            c.box("CanteraDark", (bx, by, SLAB_TOP + 0.26), (10.5, 2.3, 0.52), rot_z=eyaw)
-            c.box("CanteraRosa", (bx, by, SLAB_TOP + 0.55), (10.7, 2.5, 0.14), rot_z=eyaw)
-            c.box("Flowers", (bx, by, SLAB_TOP + 0.62), (9.9, 1.8, 0.16), rot_z=eyaw)
+        inx, iny = -ey, ex
+        if inx * (mx - ccx) + iny * (my - ccy) > 0:
+            inx, iny = -inx, -iny
+        dist = math.hypot(mx, my)
+        ux, uy = mx / dist, my / dist
+        start_r = 12.4
+        end_r = dist - 1.0
+        if end_r - start_r >= 3:
+            cxm = ux * (start_r + end_r) / 2
+            cym = uy * (start_r + end_r) / 2
+            wyaw = math.atan2(uy, ux)
+            c.box("CanteraLight", (cxm, cym, SLAB_TOP + 0.045), ((end_r - start_r), 3.6, 0.09), rot_z=wyaw)
+            walkway_boxes.append(box_corners_bl(cxm, cym, end_r - start_r + 0.4, 3.8, wyaw))
+        # Entry bollards pulled 0.95 m inward onto the slab top
+        for sgn in (-1, 1):
+            blx = mx + inx * 0.95 + ex * sgn * 2.1
+            bly = my + iny * 0.95 + ey * sgn * 2.1
+            c.cyl("GoldStone", (blx, bly, SLAB_TOP + 0.35), 0.09, 0.7, segments=8)
+            bb = box_corners_bl(blx, bly, 0.24, 0.24, 0.0)
+            audited_props.append((f"bollard_e{ei}_{sgn}", bb))
+            placed_boxes.append((f"bollard_e{ei}_{sgn}", bb))
 
-    # benches: ring of 8 facing the fountain + edge benches facing inward
-    def bench(cx_, cy_, yaw):
-        # local: seat length along X, backrest at -Y, sitter faces +Y
-        for si, soy in enumerate((-0.16, 0.0, 0.16)):
-            ox = math.cos(yaw) * 0 + (-math.sin(yaw)) * soy
+    def hits_walkway(corners, pad=0.2):
+        return any(polys_overlap(corners, wb, pad=pad) for wb in walkway_boxes)
+
+    # 2. Gold pilasters along edges
+    pillar_pts = edge_points(2.0)
+    kept_pillars = []
+    for idx, (px, py, pnx, pny) in enumerate(pillar_pts):
+        if math.hypot(px, py) < 13:
+            continue
+        pb = box_corners_bl(px, py, 0.90, 0.90, 0.0)
+        if not can_place(pb, pad=0.2, min_edge=1.1) or hits_walkway(pb, pad=0.2):
+            continue
+        kept_pillars.append((px, py, pnx, pny))
+        c.box("GoldStone", (px, py, SLAB_TOP + 2.15), (0.55, 0.55, 4.3))
+        c.box("GoldStone", (px, py, SLAB_TOP + 4.42), (0.82, 0.82, 0.28))
+        c.cyl("GoldStone", (px, py, SLAB_TOP + 4.62), 0.12, 0.18, segments=8)
+        c.sphere("GlobeWhite", (px, py, SLAB_TOP + 4.95), (0.32, 0.32, 0.32))
+        audited_props.append((f"pillar_{idx}", pb))
+        placed_boxes.append((f"pillar_{idx}", pb))
+
+    # 3. Cube planters paired beside alternating pilasters (iconic Plaza Constitución look;
+    # placed BEFORE flower beds so shrubs always appear cleanly with zero overlaps)
+    for idx, (px, py, pnx, pny) in enumerate(kept_pillars):
+        if idx % 2 != 0:
+            continue
+        ix = px + pnx * 1.85
+        iy = py + pny * 1.85
+        if math.hypot(ix, iy) < 15.0:
+            continue
+        cb = box_corners_bl(ix, iy, 1.95, 1.95, 0.0)
+        if not can_place(cb, pad=0.30, min_edge=1.6) or hits_walkway(cb, pad=0.3):
+            continue
+        c.box("CanteraLight", (ix, iy, SLAB_TOP + 0.55), (1.9, 1.9, 1.1))
+        c.sphere("Hedge", (ix, iy, SLAB_TOP + 1.55), (1.0, 1.0, 0.78))
+        audited_props.append((f"planter_{idx}", cb))
+        placed_boxes.append((f"planter_{idx}", cb))
+
+    # 4. Long flower beds inset further inward (clear of pilasters, cube planters, walkways, booth, qrobici)
+    for (mx, my, eyaw, _ln, ei) in edge_mid[:4]:
+        ex, ey = math.cos(eyaw), math.sin(eyaw)
+        inx, iny = -ey, ex
+        if inx * (mx - ccx) + iny * (my - ccy) > 0:
+            inx, iny = -inx, -iny
+        bed_len = 7.4 if _ln < 32 else 8.4
+        for t in (0.30, 0.70):
+            bx = mx + ex * (t - 0.5) * _ln * 0.62 + inx * 6.0
+            by = my + ey * (t - 0.5) * _ln * 0.62 + iny * 6.0
+            if math.hypot(bx, by) < 16.5:
+                continue
+            fb = box_corners_bl(bx, by, bed_len, 2.0, eyaw)
+            if not can_place(fb, pad=0.35, min_edge=2.0) or hits_walkway(fb, pad=0.35):
+                continue
+            c.box("CanteraDark", (bx, by, SLAB_TOP + 0.26), (bed_len - 0.2, 1.8, 0.52), rot_z=eyaw)
+            c.box("CanteraRosa", (bx, by, SLAB_TOP + 0.55), (bed_len, 2.0, 0.14), rot_z=eyaw)
+            c.box("Flowers", (bx, by, SLAB_TOP + 0.62), (bed_len - 0.8, 1.35, 0.16), rot_z=eyaw)
+            audited_props.append((f"flower_e{ei}_{t:.2f}", fb))
+            placed_boxes.append((f"flower_e{ei}_{t:.2f}", fb))
+
+    def yaw_facing(fx, fy):
+        return math.atan2(-fx, fy)
+
+    def bench(label, cx_, cy_, yaw):
+        bb = box_corners_bl(cx_, cy_, 2.35, 0.82, yaw)
+        if not can_place(bb, pad=0.3, min_edge=1.35) or hits_walkway(bb, pad=0.2):
+            return False
+        for soy in (-0.16, 0.0, 0.16):
+            ox = -math.sin(yaw) * soy
             oy = math.cos(yaw) * soy
             c.box("WoodDark", (cx_ + ox, cy_ + oy, SLAB_TOP + 0.46), (2.3, 0.13, 0.06), rot_z=yaw)
         for bz_off, bz in ((-0.30, SLAB_TOP + 0.78), (-0.34, SLAB_TOP + 1.02)):
@@ -398,34 +597,89 @@ def build():
             ox = math.cos(yaw) * sgn * 0.85
             oy = math.sin(yaw) * sgn * 0.85
             c.box("CanteraLight", (cx_ + ox, cy_ + oy, SLAB_TOP + 0.22), (0.22, 0.55, 0.44), rot_z=yaw)
+        audited_props.append((label, bb))
+        placed_boxes.append((label, bb))
+        return True
 
+    # 5. Ring of 8 benches facing the fountain
     for k in range(8):
         a = math.radians(k * 45 + 22)
         bx, by = math.cos(a) * 14.6, math.sin(a) * 14.6
-        bench(bx, by, yaw_facing(-math.cos(a), -math.sin(a)))
-    for (mx, my, eyaw, _ln) in edge_mid[:4]:
-        fx, fy = -mx, -my
-        fl = math.hypot(fx, fy)
-        fx, fy = fx / fl, fy / fl
-        for t in (-0.28, 0.28):
-            bx = mx + math.cos(eyaw) * t * _ln - fx * 3.4
-            by = my + math.sin(eyaw) * t * _ln - fy * 3.4
-            if math.hypot(bx, by) < 15:
-                continue
-            bench(bx, by, yaw_facing(fx, fy))
+        bench(f"bench_ring_{k}", bx, by, yaw_facing(-math.cos(a), -math.sin(a)))
 
-    # tourist info booth (SE quadrant) + Qrobici dock row (south edge)
-    bx_, by_, _ = B(-648, 168)
-    c.box("CanteraDark", (bx_, by_, SLAB_TOP + 0.15), (3.6, 3.0, 0.3))
-    c.box("CanteraLight", (bx_, by_, SLAB_TOP + 1.5), (3.2, 2.6, 2.1))
-    c.box("GoldStone", (bx_, by_, SLAB_TOP + 2.68), (3.9, 3.3, 0.18))
-    c.box("CanteraDark", (bx_, by_ - 1.32, SLAB_TOP + 1.9), (2.2, 0.1, 0.75))  # south window band
-    c.box("CanteraDark", (bx_ - 1.62, by_, SLAB_TOP + 1.35), (0.1, 1.1, 1.9))  # west door
-    qx_, qy_, _ = B(-668, 176)
-    for qi in range(6):
-        c.cyl("CanteraDark", (qx_ + qi * 1.1 - 2.75, qy_, SLAB_TOP + 0.5), 0.09, 1.0, segments=8)
-    c.box("GoldStone", (qx_ - 2.75, qy_, SLAB_TOP + 1.15), (0.18, 0.5, 1.4))
-    c.box("CanteraLight", (qx_ - 2.75, qy_, SLAB_TOP + 1.9), (0.5, 0.16, 0.7))
+    # 6. Edge benches strictly INWARD inside the slab (+inx * 2.55), facing fountain,
+    # nudged along the edge so ZERO overlap with pilasters, planters, beds, or walkways.
+    for (mx, my, eyaw, _ln, ei) in edge_mid[:4]:
+        ex, ey = math.cos(eyaw), math.sin(eyaw)
+        inx, iny = -ey, ex
+        if inx * (mx - ccx) + iny * (my - ccy) > 0:
+            inx, iny = -inx, -iny
+        for t in (-0.34, -0.18, 0.18, 0.34):
+            placed = False
+            for shift in (0.0, 2.0, -2.0, 3.8, -3.8):
+                bx = mx + ex * (t * _ln + shift) + inx * 2.55
+                by = my + ey * (t * _ln + shift) + iny * 2.55
+                if math.hypot(bx, by) < 15.0:
+                    continue
+                if bench(f"bench_edge_e{ei}_{t:+.2f}", bx, by, yaw_facing(inx, iny)):
+                    placed = True
+                    break
+            if placed and sum(1 for lbl, _ in audited_props if lbl.startswith(f"bench_edge_e{ei}_")) >= 2:
+                break
+
+    # -------------------- strict clearance & containment audit --------------------
+    min_slab_veh = 1e9
+    slab_who = ""
+    for i in range(n):
+        x1, y1 = ring[i]
+        x2, y2 = ring[(i + 1) % n]
+        for s in range(21):
+            t = s / 20.0
+            gx, gz = G(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t)
+            dv, who = min_veh_clearance(gx, gz)
+            if dv < min_slab_veh:
+                min_slab_veh, slab_who = dv, who
+
+    min_step_veh = 1e9
+    step_who = ""
+    for label, corners in audited_steps:
+        for cx, cy in corners:
+            gx, gz = G(cx, cy)
+            dv, who = min_veh_clearance(gx, gz)
+            if dv < min_step_veh:
+                min_step_veh, step_who = dv, f"{label}:{who}"
+
+    min_prop_veh = 1e9
+    prop_who = ""
+    min_bench_veh = 1e9
+    bench_who = ""
+    outside_slab = []
+    for label, corners in audited_props:
+        for cx, cy in corners:
+            if not point_in_poly(cx, cy, ring):
+                outside_slab.append((label, round(cx, 2), round(cy, 2)))
+            gx, gz = G(cx, cy)
+            dv, who = min_veh_clearance(gx, gz)
+            if dv < min_prop_veh:
+                min_prop_veh, prop_who = dv, f"{label}:{who}"
+            if label.startswith("bench_"):
+                if dv < min_bench_veh:
+                    min_bench_veh, bench_who = dv, f"{label}:{who}"
+
+    print(
+        f"[CONST] audit: slab_min_veh={min_slab_veh:.2f}m ({slab_who}), "
+        f"steps_min_veh={min_step_veh:.2f}m ({step_who}), "
+        f"props_min_veh={min_prop_veh:.2f}m ({prop_who}), "
+        f"benches_min_veh={min_bench_veh:.2f}m ({bench_who}), "
+        f"props_outside_slab={len(outside_slab)}"
+    )
+    if outside_slab:
+        print("[CONST] OUTSIDE SLAB:", outside_slab)
+    assert not outside_slab, f"Props outside SLAB_PTS: {outside_slab}"
+    assert min_slab_veh >= 2.0, f"Slab too close to road: {min_slab_veh:.2f}m ({slab_who})"
+    assert min_step_veh >= 1.2, f"Step too close to road: {min_step_veh:.2f}m ({step_who})"
+    assert min_prop_veh >= 1.2, f"Prop too close to road: {min_prop_veh:.2f}m ({prop_who})"
+    assert min_bench_veh >= 2.0, f"Bench too close to road: {min_bench_veh:.2f}m ({bench_who})"
 
     objs = c.build(mats, "PlazaConst")
     for o in objs:
@@ -439,9 +693,14 @@ def build():
         export_texcoords=True, export_normals=True, export_image_format="AUTO",
     )
     size = OUT_GLB.stat().st_size
+    raw = OUT_GLB.read_bytes()
+    jlen = struct.unpack("<I", raw[12:16])[0]
+    g = json.loads(raw[20:20 + jlen])
+    ds = sum(1 for m in g.get("materials", []) if m.get("doubleSided"))
     mesh_objs = [o for o in objs if o.type == "MESH"]
     faces = sum(len(o.data.polygons) for o in mesh_objs)
-    print(f"[CONST] exported {OUT_GLB} ({size:,} bytes, {len(mesh_objs)} meshes, ~{faces} faces, {len(pillar_pts)} pilasters)")
+    print(f"[CONST] exported {OUT_GLB} ({size:,} bytes = {size/1024:.1f} KB, {len(mesh_objs)} meshes, ~{faces} faces, {len(kept_pillars)} pilasters, doubleSided={ds})")
+    assert ds == 0, f"plaza_constitucion.glb has {ds} doubleSided materials"
 
 
 build()

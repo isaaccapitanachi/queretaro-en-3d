@@ -1,7 +1,38 @@
 import * as THREE from 'three'
 import type { CityBuilding, CityData, CityRoad, TimeOfDay, Vec2 } from './types'
 import { bqLoc } from './arcosCrossing'
-import { ANDADOR_TOP_Y_OFFSET, SIDEWALK_TOP_Y_OFFSET } from './streetSurfaces'
+import {
+  ANDADOR_TOP_Y_OFFSET,
+  createCarriagewayTester,
+  getRoadCarriagewayHalfWidth,
+  getRoadSegmentOverride,
+  SIDEWALK_TOP_Y_OFFSET
+} from './streetSurfaces'
+
+/** Rotated Alameda Hidalgo frame (mirrors ALAMEDA_FRAME in city.ts / streetSurfaces.ts). */
+const ALAMEDA_FRAME = {
+  cx: -298.0,
+  cz: 560.0,
+  angle: -0.362,
+  halfW: 146.0,
+  halfD: 150.0
+}
+
+function alamedaLocalToWorld(lx: number, lz: number): Vec2 {
+  const c = Math.cos(ALAMEDA_FRAME.angle)
+  const s = Math.sin(ALAMEDA_FRAME.angle)
+  return [ALAMEDA_FRAME.cx + lx * c - lz * s, ALAMEDA_FRAME.cz + lx * s + lz * c]
+}
+
+function isInsideAlameda(x: number, z: number): boolean {
+  const dx = x - ALAMEDA_FRAME.cx
+  const dz = z - ALAMEDA_FRAME.cz
+  const c = Math.cos(-ALAMEDA_FRAME.angle)
+  const s = Math.sin(-ALAMEDA_FRAME.angle)
+  const lx = dx * c - dz * s
+  const lz = dx * s + dz * c
+  return Math.abs(lx) <= ALAMEDA_FRAME.halfW && Math.abs(lz) <= ALAMEDA_FRAME.halfD
+}
 import {
   applyPs1Filter,
   getPs1SidewalkTexture,
@@ -170,10 +201,12 @@ class CitySpatialChecker {
   private readonly aqMaxX: number
   private readonly aqMinZ: number
   private readonly aqMaxZ: number
+  private readonly carriagewayTester: ReturnType<typeof createCarriagewayTester>
   private readonly landmarks: CityData['landmarks']
 
   constructor(data: CityData) {
     this.landmarks = data.landmarks
+    this.carriagewayTester = createCarriagewayTester(data)
     this.aqPoly = data.landmarks.acueducto_poly
     let ax0 = Infinity, ax1 = -Infinity, az0 = Infinity, az1 = -Infinity
     for (const [x, z] of this.aqPoly) {
@@ -185,13 +218,10 @@ class CitySpatialChecker {
     this.aqMinX = ax0; this.aqMaxX = ax1; this.aqMinZ = az0; this.aqMaxZ = az1
 
     for (const r of data.roads) {
-      const halfW = r.k === 'T' || r.k === 'P' || r.k === 'S'
-        ? r.w * 0.44
-        : r.k === 'D'
-          ? r.w * 0.43
-          : r.w * 0.42
+      const baseHw = getRoadCarriagewayHalfWidth(r)
       for (let i = 0; i < r.p.length - 1; i++) {
         const a = r.p[i], b = r.p[i + 1]
+        const halfW = getRoadSegmentOverride(r, a[0], a[1], b[0], b[1])?.hw ?? baseHw
         const seg: RoadSegRef = { ax: a[0], az: a[1], bx: b[0], bz: b[1], halfW, k: r.k }
         this.insertAabb(
           this.roadBuckets,
@@ -251,12 +281,19 @@ class CitySpatialChecker {
     }
   }
 
+  isInCarriageway(x: number, z: number, margin = 0.55): boolean {
+    return this.carriagewayTester.isInCarriageway(x, z, margin)
+  }
+
   clearOfRoads(x: number, z: number, margin: number, skipPedestrian = false): boolean {
+    // 1:1 carriageway contract shared with streetSurfaces curbs & drivableGrid
+    if (this.carriagewayTester.isInCarriageway(x, z, margin)) return false
+    if (skipPedestrian) return true
     const list = this.roadBuckets.get(this.cellKey(Math.floor(x / this.cellSize), Math.floor(z / this.cellSize)))
     if (!list) return true
     for (let i = 0; i < list.length; i++) {
       const s = list[i]
-      if (skipPedestrian && s.k === 'D') continue
+      if (s.k !== 'D') continue
       const d = distPointToSeg(x, z, s.ax, s.az, s.bx, s.bz)
       if (d < s.halfW + margin) return false
     }
@@ -320,13 +357,14 @@ class CitySpatialChecker {
 
   isSegmentClearOfMajorRoads(ax: number, az: number, bx: number, bz: number, margin: number): boolean {
     const len = Math.hypot(bx - ax, bz - az)
-    const steps = Math.max(2, Math.ceil(len / 4))
+    const steps = Math.max(4, Math.ceil(len / 0.5))
+    const roadMargin = Math.max(0.55, margin)
     for (let i = 0; i <= steps; i++) {
       const t = i / steps
       const x = ax + (bx - ax) * t
       const z = az + (bz - az) * t
       if (isInBQExclusion(x, z)) return false
-      if (!this.clearOfRoads(x, z, margin, true)) return false
+      if (this.carriagewayTester.isInCarriageway(x, z, roadMargin)) return false
       if (!this.clearOfBuildings(x, z, 0.8)) return false
     }
     return true
@@ -945,9 +983,14 @@ function buildStreetStalls(
     { x: -332, z: 728, yaw: 0.36, kind: 'elotes', tarpIdx: 1, hasUmbrella: true },
     { x: -248, z: 696, yaw: 0.36, kind: 'flores', tarpIdx: 3, hasUmbrella: true },
     { x: -222, z: 686, yaw: 0.36, kind: 'prensa', tarpIdx: 2, hasUmbrella: false },
-    { x: -412, z: 426, yaw: Math.PI + 0.36, kind: 'tamales', tarpIdx: 1, hasUmbrella: false },
-    { x: -378, z: 412, yaw: Math.PI + 0.36, kind: 'tacos', tarpIdx: 0, hasUmbrella: false },
-    { x: -290, z: 378, yaw: Math.PI + 0.36, kind: 'elotes', tarpIdx: 1, hasUmbrella: true },
+    // Alameda Hidalgo north stone promenade (strictly INSIDE the north iron fence at lz=-146,
+    // clear of Av. Ignacio Zaragoza & median, clear of north portal lx=0 and b[82] at lx=-88!)
+    ...([[-65, -146, 'tamales', 1, false], [-35, -146, 'tacos', 0, false], [55, -146, 'elotes', 1, true]] as const).map(
+      ([lx, lz, kind, tarpIdx, hasUmbrella]): StallSpot => {
+        const [wx, wz] = alamedaLocalToWorld(lx, lz)
+        return { x: wx, z: wz, yaw: 0.362, kind, tarpIdx, hasUmbrella }
+      }
+    ),
 
     // Jardín del Arte plaza edge
     { x: -564, z: 118, yaw: 0.4, kind: 'flores', tarpIdx: 3, hasUmbrella: true },
@@ -961,13 +1004,22 @@ function buildStreetStalls(
   for (let i = 0; i < candidates.length; i++) {
     const c = candidates[i]
     let placed: StallSpot | null = null
-    // Try candidate first, then small local offsets if touching a road/tree/building edge
-    const offsets: Vec2[] = [[0, 0], [3.5, 0], [-3.5, 0], [0, 3.5], [0, -3.5], [5, 5], [-5, -5]]
+    // Small local nudge only — never jump blind offsets across a carriageway into a median
+    const offsets: Vec2[] = [[0, 0], [2.5, 0], [-2.5, 0], [0, 2.5], [0, -2.5]]
+    const cosY = Math.cos(c.yaw)
+    const sinY = Math.sin(c.yaw)
+    const vendorLx = (accepted.length % 2 === 0 ? -0.35 : 0.35)
+    const vendorLz = -0.82
+    // Cover full canopy/umbrella overhang (2.05 m radius) + 0.55 m safety buffer
+    const stallRoadMargin = c.hasUmbrella ? 2.65 : 2.35
     for (const [ox, oz] of offsets) {
       const tx = c.x + ox
       const tz = c.z + oz
+      const vx = tx + vendorLx * cosY + vendorLz * sinY
+      const vz = tz - vendorLx * sinY + vendorLz * cosY
       if (isInBQExclusion(tx, tz)) continue
-      if (!checker.clearOfRoads(tx, tz, 2.3, true)) continue
+      if (checker.isInCarriageway(tx, tz, stallRoadMargin)) continue
+      if (checker.isInCarriageway(vx, vz, 0.55)) continue
       if (!checker.clearOfBuildings(tx, tz, 2.4)) continue
       if (!checker.clearOfAcueducto(tx, tz, 4.0)) continue
       if (!checker.clearOfFountains(tx, tz)) continue
@@ -995,7 +1047,7 @@ function buildStreetStalls(
     const s = accepted[i]
     const cosY = Math.cos(s.yaw)
     const sinY = Math.sin(s.yaw)
-    const groundY = sampleY(s.x, s.z) + 0.085
+    const groundY = sampleY(s.x, s.z) + (isInsideAlameda(s.x, s.z) ? 0.14 : 0.085)
     const baseCol: [number, number, number] = [0.22, 0.23, 0.25]
 
     // Stall frame (2.9m wide x 1.65m deep), legs embedded -0.35m for sloped plazas
@@ -1259,8 +1311,14 @@ function buildColonialBenches(
     for (const [ox, oz] of offsets) {
       const bx = c.x + ox
       const bz = c.z + oz
+      const cosY = Math.cos(c.yaw)
+      const sinY = Math.sin(c.yaw)
+      const endClear =
+        !checker.isInCarriageway(bx + 0.92 * cosY, bz - 0.92 * sinY, 0.55) &&
+        !checker.isInCarriageway(bx - 0.92 * cosY, bz + 0.92 * sinY, 0.55) &&
+        !checker.isInCarriageway(bx + 0.28 * sinY, bz + 0.28 * cosY, 0.55)
       if (isInBQExclusion(bx, bz)) continue
-      if (!checker.clearOfRoads(bx, bz, 1.8, true)) continue
+      if (!checker.clearOfRoads(bx, bz, 1.8, true) || !endClear) continue
       if (!checker.clearOfBuildings(bx, bz, 1.8)) continue
       if (!checker.clearOfAcueducto(bx, bz, 3.8)) continue
       if (!checker.clearOfFountains(bx, bz)) continue
@@ -1275,7 +1333,7 @@ function buildColonialBenches(
   const woodBatch = new GeometryBatch(true)
   const ironBatch = new GeometryBatch(true)
   for (const b of benches) {
-    const gy = sampleY(b.x, b.z) + 0.08
+    const gy = sampleY(b.x, b.z) + (isInsideAlameda(b.x, b.z) ? 0.14 : 0.08)
     const cosY = Math.cos(b.yaw)
     const sinY = Math.sin(b.yaw)
     // Colonial wooden seat & backrest slats
@@ -1532,11 +1590,11 @@ function buildInstancedPedestrians(
     // Mercado de la Cruz plaza apron
     { x0: lm.mercado_cruz[0] - 20, z0: lm.mercado_cruz[1] - 12, x1: lm.mercado_cruz[0] + 18, z1: lm.mercado_cruz[1] - 12, count: 4, baseY: 0.08 },
     { x0: lm.mercado_cruz[0] - 18, z0: lm.mercado_cruz[1] + 14, x1: lm.mercado_cruz[0] + 14, z1: lm.mercado_cruz[1] + 14, count: 3, baseY: 0.08 },
-    // Alameda Hidalgo inner walkways (north, central & south stone promenades)
-    { x0: -395, z0: 660, x1: -195, z1: 582, count: 6, baseY: 0.08 },
-    { x0: -412, z0: 472, x1: -215, z1: 398, count: 5, baseY: 0.08 },
-    { x0: -362, z0: 545, x1: -232, z1: 590, count: 5, baseY: 0.08 },
-    { x0: -318, z0: 452, x1: -268, z1: 608, count: 4, baseY: 0.08 },
+    // Alameda Hidalgo inner walkways (north, central & south stone promenades — base plate sits at +0.14)
+    { x0: -395, z0: 660, x1: -195, z1: 582, count: 6, baseY: 0.14 },
+    { x0: -412, z0: 472, x1: -215, z1: 398, count: 5, baseY: 0.14 },
+    { x0: -362, z0: 545, x1: -232, z1: 590, count: 5, baseY: 0.14 },
+    { x0: -318, z0: 452, x1: -268, z1: 608, count: 4, baseY: 0.14 },
     // Calzada de los Arcos wide stone sidewalks (well clear of carriageways & BQ exclusion)
     { x0: p1[0] + aux * 95 + anx * 16.5, z0: p1[1] + auz * 95 + anz * 16.5, x1: p1[0] + aux * 420 + anx * 16.5, z1: p1[1] + auz * 420 + anz * 16.5, count: 6, baseY: SIDEWALK_TOP_Y_OFFSET },
     { x0: p1[0] + aux * 110 - anx * 17.5, z0: p1[1] + auz * 110 - anz * 17.5, x1: p1[0] + aux * 430 - anx * 17.5, z1: p1[1] + auz * 430 - anz * 17.5, count: 5, baseY: SIDEWALK_TOP_Y_OFFSET }
@@ -1595,6 +1653,7 @@ function buildInstancedPedestrians(
     const lz = -0.82
     const vx = s.x + lx * cosY + lz * sinY
     const vz = s.z - lx * sinY + lz * cosY
+    if (checker.isInCarriageway(vx, vz, 0.55)) continue
     peds.push({
       kind: 'vendor',
       x0: vx,
@@ -1606,7 +1665,7 @@ function buildInstancedPedestrians(
       dir: 1,
       speed: 0,
       phase: i * 1.9,
-      baseY: 0.085,
+      baseY: isInsideAlameda(s.x, s.z) ? 0.14 : 0.085,
       scale: 1.0,
       fixedYaw: s.yaw
     })
@@ -1621,6 +1680,7 @@ function buildInstancedPedestrians(
     for (const sx of seatOffsets) {
       const px = b.x + sx * cosY + 0.08 * sinY
       const pz = b.z - sx * sinY + 0.08 * cosY
+      if (checker.isInCarriageway(px, pz, 0.55)) continue
       peds.push({
         kind: 'seated',
         x0: px,
@@ -1632,7 +1692,7 @@ function buildInstancedPedestrians(
         dir: 1,
         speed: 0,
         phase: (i * 3 + sx) * 1.4,
-        baseY: 0.08,
+        baseY: isInsideAlameda(b.x, b.z) ? 0.14 : 0.08,
         scale: 0.98,
         fixedYaw: b.yaw
       })
@@ -1648,13 +1708,13 @@ function buildInstancedPedestrians(
   ]
   for (let li = 0; li < kidLoops.length; li++) {
     const kl = kidLoops[li]
-    // Verify loop clearing stays strictly off drivable roads, fountains & BQ
+    // Verify actual loop curve (ellipse or figure-8) densely against carriageways, fountains & BQ
     let clear = true
-    for (let k = 0; k < 8; k++) {
-      const a = (k / 8) * Math.PI * 2
-      const tx = kl.cx + Math.cos(a) * kl.rx
-      const tz = kl.cz + Math.sin(a) * kl.rz
-      if (isInBQExclusion(tx, tz) || !checker.clearOfRoads(tx, tz, 1.8, true) || !checker.clearOfBuildings(tx, tz, 1.2) || !checker.clearOfFountains(tx, tz)) {
+    for (let k = 0; k < 64; k++) {
+      const a = (k / 64) * Math.PI * 2
+      const tx = kl.figure8 ? kl.cx + Math.sin(a) * kl.rx : kl.cx + Math.cos(a) * kl.rx
+      const tz = kl.figure8 ? kl.cz + Math.sin(a * 2) * (kl.rz * 0.58) : kl.cz + Math.sin(a) * kl.rz
+      if (isInBQExclusion(tx, tz) || checker.isInCarriageway(tx, tz, 0.85) || !checker.clearOfBuildings(tx, tz, 1.2) || !checker.clearOfFountains(tx, tz)) {
         clear = false
         break
       }

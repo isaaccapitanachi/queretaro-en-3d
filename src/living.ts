@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import type { CityData, TimeOfDay } from './types'
 import { bqLaneCenter, bqLoc, bqTrafficElevation, bqUnloc } from './arcosCrossing'
+import { createCarriagewayTester, SIDEWALK_TOP_Y_OFFSET } from './streetSurfaces'
 import {
   applyPs1Filter,
   getPs1RoofTexture,
@@ -1658,41 +1659,88 @@ export function createLivingWorld(
   registerTrafficGlb('taxi_yellow', './models/taxi_amarillo.glb', 0.315)
   registerTrafficGlb('qrotaxi', './models/qrotaxi_azul.glb', 0.315)
 
-  // 4. 100% VERIFIED SIDEWALK PEDESTRIANS (ZERO pedestrians walking in the middle of any road!)
+  // 4. 100% VERIFIED SIDEWALK PEDESTRIANS (ZERO pedestrians walking in any vehicular carriageway!)
+  const carriagewayTester = createCarriagewayTester(data)
   const pedestrians: PedestrianAgent[] = []
   const shirtPalette = [0xe85d4a, 0x2e6eb5, 0xf2f0eb, 0x3b8c57, 0xf0b429, 0x7c4dff, 0x30343a, 0xe88ca5]
   const pantsPalette = [0x26344a, 0x2b2b2e, 0x5c4c3e, 0x3f4c5c]
   const skinPalette = [0xd49c74, 0xc2865e, 0xe0b08e, 0xa86f4c]
 
   const addSidewalkWalkers = (
-    x0: number, z0: number, x1: number, z1: number, count: number, seedOffset: number, baseY = 0
+    x0: number, z0: number, x1: number, z1: number, count: number, seedOffset: number, baseY = SIDEWALK_TOP_Y_OFFSET,
+    roadMargin = 0.85
   ) => {
     const ldx = x1 - x0; const ldz = z1 - z0; const len = Math.hypot(ldx, ldz)
-    for (let i = 0; i < count; i++) {
-      const idx = seedOffset + i
-      const ped = buildPedestrian(shirtPalette[idx % shirtPalette.length], pantsPalette[idx % pantsPalette.length], skinPalette[idx % skinPalette.length])
-      group.add(ped.group)
-      pedestrians.push({
-        mesh: ped.group, leftLeg: ped.leftLeg, rightLeg: ped.rightLeg, leftArm: ped.leftArm, rightArm: ped.rightArm,
-        p0x: x0, p0z: z0, dx: ldx / len, dz: ldz / len, len,
-        dist: ((i * 0.31 + 0.08) % 1) * len,
-        dir: i % 2 === 0 ? 1 : -1,
-        speed: 1.1 + (i % 4) * 0.15,
-        phase: idx * 1.2,
-        baseY
-      })
+    if (len < 1) return
+    const uxSeg = ldx / len; const uzSeg = ldz / len
+
+    // Clip the segment into road-free sidewalk blocks so walkers NEVER cross vehicular side streets
+    const step = 0.5
+    const blocks: [number, number][] = []
+    let inOk = false
+    let startD = 0
+    for (let d = 0; d <= len + 1e-6; d += step) {
+      const clamped = Math.min(len, d)
+      const x = x0 + uxSeg * clamped
+      const z = z0 + uzSeg * clamped
+      const ok = !carriagewayTester.isInCarriageway(x, z, roadMargin)
+      if (ok && !inOk) {
+        inOk = true
+        startD = clamped
+      } else if (!ok && inOk) {
+        inOk = false
+        const endD = Math.max(startD, clamped - step)
+        if (endD - startD >= 14) blocks.push([startD, endD])
+      }
+    }
+    if (inOk && len - startD >= 14) blocks.push([startD, len])
+    if (blocks.length === 0) return
+
+    const totalClearLen = blocks.reduce((acc, [a, b]) => acc + (b - a), 0)
+    let remaining = count
+    for (let bi = 0; bi < blocks.length && remaining > 0; bi++) {
+      const [a, b] = blocks[bi]
+      const bLen = b - a
+      const rawShare = bi === blocks.length - 1 ? remaining : Math.max(1, Math.round((bLen / totalClearLen) * count))
+      const blockCount = Math.min(remaining, rawShare)
+      const bx0 = x0 + uxSeg * a
+      const bz0 = z0 + uzSeg * a
+      for (let i = 0; i < blockCount; i++) {
+        const idx = seedOffset + (count - remaining)
+        remaining--
+        const ped = buildPedestrian(shirtPalette[idx % shirtPalette.length], pantsPalette[idx % pantsPalette.length], skinPalette[idx % skinPalette.length])
+        group.add(ped.group)
+        pedestrians.push({
+          mesh: ped.group, leftLeg: ped.leftLeg, rightLeg: ped.rightLeg, leftArm: ped.leftArm, rightArm: ped.rightArm,
+          p0x: bx0, p0z: bz0, dx: uxSeg, dz: uzSeg, len: bLen,
+          dist: (((i + 0.35) / blockCount) * 0.84 + 0.08) * bLen,
+          dir: idx % 2 === 0 ? 1 : -1,
+          speed: 1.1 + (idx % 4) * 0.15,
+          phase: idx * 1.2,
+          baseY
+        })
+      }
     }
   }
 
-  // Calzada de los Arcos SE & NW stone sidewalks (strictly at +14.8m / -15.8m, well clear of +9.3m / -10.2m lanes!)
-  addSidewalkWalkers(p1[0] + ux * 60 + nx * 14.8, p1[1] + uz * 60 + nz * 14.8, p1[0] + ux * 845 + nx * 14.8, p1[1] + uz * 845 + nz * 14.8, 12, 0)
-  addSidewalkWalkers(p1[0] + ux * 60 - nx * 15.8, p1[1] + uz * 60 - nz * 15.8, p1[0] + ux * 845 - nx * 15.8, p1[1] + uz * 845 - nz * 15.8, 12, 12)
-  // Alameda Hidalgo INSIDE south pedestrian stone promenade (strictly north of Constituyentes asphalt, right along the iron fence!)
-  addSidewalkWalkers(-372, 745, -135, 656, 8, 24)
-  // Alameda Zaragoza wide north pedestrian explanada (where cars NEVER pass!)
-  addSidewalkWalkers(-445, 434, -222, 350, 8, 32)
+  // Calzada de los Arcos SE & NW raised stone sidewalks (+0.18 m, clipped cleanly at every cross street!)
+  addSidewalkWalkers(p1[0] + ux * 60 + nx * 14.8, p1[1] + uz * 60 + nz * 14.8, p1[0] + ux * 845 + nx * 14.8, p1[1] + uz * 845 + nz * 14.8, 12, 0, SIDEWALK_TOP_Y_OFFSET)
+  addSidewalkWalkers(p1[0] + ux * 60 - nx * 15.8, p1[1] + uz * 60 - nz * 15.8, p1[0] + ux * 845 - nx * 15.8, p1[1] + uz * 845 - nz * 15.8, 12, 12, SIDEWALK_TOP_Y_OFFSET)
+  // Alameda Hidalgo INSIDE south pedestrian stone promenade (base plate sits at +0.14 m, well north of Constituyentes!)
+  addSidewalkWalkers(-372, 745, -135, 656, 8, 24, 0.14)
+  // Alameda Hidalgo INSIDE north pedestrian stone promenade (strictly south of Zaragoza & median, split around north portal lx=0!)
+  const alCos = Math.cos(-0.362)
+  const alSin = Math.sin(-0.362)
+  const alWorld = (lx: number, lz: number): [number, number] => [
+    -298.0 + lx * alCos - lz * alSin,
+    560.0 + lx * alSin + lz * alCos
+  ]
+  const alNW0 = alWorld(-124, -143.0); const alNW1 = alWorld(-14, -143.0)
+  addSidewalkWalkers(alNW0[0], alNW0[1], alNW1[0], alNW1[1], 4, 32, 0.14)
+  const alNE0 = alWorld(14, -143.0); const alNE1 = alWorld(124, -143.0)
+  addSidewalkWalkers(alNE0[0], alNE0[1], alNE1[0], alNE1[1], 4, 36, 0.14)
   // Gómez Morín wide pedestrian plaza apron (strictly south of Constituyentes!)
-  addSidewalkWalkers(-288, 768, -216, 742, 6, 40)
+  addSidewalkWalkers(-288, 768, -216, 742, 6, 40, SIDEWALK_TOP_Y_OFFSET)
   // Los Arcos esplanade strollers (between the two sunken BQ carriageways)
   const espA0 = bqUnloc(-6.2, 17); const espA1 = bqUnloc(-6.2, 62)
   addSidewalkWalkers(espA0[0], espA0[1], espA1[0], espA1[1], 5, 46, 0.146)

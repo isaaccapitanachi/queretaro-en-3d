@@ -93,7 +93,7 @@ async function init() {
   loaderFill.style.width = '30%'
   loaderStatus.textContent = 'Descargando trazo real de Querétaro...'
 
-  const [resp, denueResp, qrobusStopsResp, monumentosResp, demResp, heightsResp, roofsResp, canopyResp, urbanlabZeneaResp, urbanlabMiradorResp, urbanlabCentroResp, urbanlabPonienteResp, urbanlabSurResp, urbanlabAlamedaResp, urbanlabNororienteResp, urbanlabEzequielResp, universidadSliceResp, groundTex, pbrLib, streetPbrLib] = await Promise.all([
+  const [resp, denueResp, qrobusStopsResp, monumentosResp, demResp, heightsResp, roofsResp, canopyResp, urbanlabZeneaResp, urbanlabMiradorResp, urbanlabCentroResp, urbanlabPonienteResp, urbanlabSurResp, urbanlabAlamedaResp, urbanlabNororienteResp, urbanlabEzequielResp, urbanlabFillResp, universidadSliceResp, groundTex, pbrLib, streetPbrLib] = await Promise.all([
     fetch('./data/queretaro.json'),
     fetch('./data/denue_queretaro.json').catch(() => null),
     fetch('./data/qrobus_stops.json').catch(() => null),
@@ -110,6 +110,7 @@ async function init() {
     fetch('./data/urbanlab_alameda_sur.json').catch(() => null),
     fetch('./data/urbanlab_nororiente.json').catch(() => null),
     fetch('./data/urbanlab_ezequiel_poniente.json').catch(() => null),
+    fetch('./data/urbanlab_fill.json').catch(() => null),
     fetch('./data/universidad_slice.json').catch(() => null),
     new THREE.TextureLoader().loadAsync('./data/queretaro_aerial.jpg').catch(() => undefined),
     loadPbrMaterialLibrary().catch(() => null),
@@ -145,9 +146,11 @@ async function init() {
     urbanlabNororienteResp && urbanlabNororienteResp.ok ? ((await urbanlabNororienteResp.json()) as UrbanLabPilotData) : null
   const urbanlabEzequielData =
     urbanlabEzequielResp && urbanlabEzequielResp.ok ? ((await urbanlabEzequielResp.json()) as UrbanLabPilotData) : null
+  const urbanlabFillData =
+    urbanlabFillResp && urbanlabFillResp.ok ? ((await urbanlabFillResp.json()) as UrbanLabPilotData) : null
   const universidadSliceData =
     universidadSliceResp && universidadSliceResp.ok ? ((await universidadSliceResp.json()) as UniversidadSliceData) : null
-  const urbanlabPilotsList = [urbanlabMiradorData, urbanlabCentroData, urbanlabPonienteData, urbanlabSurData, urbanlabAlamedaData, urbanlabNororienteData, urbanlabEzequielData].filter((p): p is UrbanLabPilotData => p !== null)
+  const urbanlabPilotsList = [urbanlabMiradorData, urbanlabCentroData, urbanlabPonienteData, urbanlabSurData, urbanlabAlamedaData, urbanlabNororienteData, urbanlabEzequielData, urbanlabFillData].filter((p): p is UrbanLabPilotData => p !== null)
   const aerialOpts: AerialCityOptions = {
     groundTex,
     roofColors: roofsData?.colors,
