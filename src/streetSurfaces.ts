@@ -80,6 +80,32 @@ export function getRoadCarriagewayHalfWidth(r: Pick<CityRoad, 'k' | 'w'>): numbe
   return r.w * 0.41
 }
 
+/**
+ * Segment-level override for historic Centro streets where OSM surface/width
+ * differs from generic `k`/`w` defaults (keeps curbs and `drivableGrid` 1:1).
+ */
+export function getRoadSegmentOverride(
+  r: Pick<CityRoad, 'k' | 'w' | 'n'>,
+  x1: number,
+  z1: number,
+  x2: number,
+  z2: number
+): { hw?: number; forceAdoquin?: boolean } | null {
+  if (r.n === 'Calle José María Pino Suárez') {
+    const mx = 0.5 * (x1 + x2)
+    const mz = 0.5 * (z1 + z2)
+    if (!isInsideCentroHistorico(mx, mz)) return null
+    // Match hero block width across Melchor Ocampo & Vicente Guerrero flanks
+    // (seg 3..5 all have UrbanLab facades at ±3.78 m) so curbs and sidewalks
+    // align seamlessly across both intersections with zero corner notches.
+    if (mx > -1180 && mx < -960 && mz > 285 && mz < 375) {
+      return { hw: 2.7, forceAdoquin: true }
+    }
+    return { forceAdoquin: true }
+  }
+  return null
+}
+
 /** Highway/arterial links and BQ ramp segments that render bare asphalt with no raised curb/sidewalk. */
 export function isRoadLinkOrRamp(r: Pick<CityRoad, 'k' | 'w'>): boolean {
   return r.k === 'U' || ((r.k === 'T' || r.k === 'P' || r.k === 'S') && r.w <= 4.5)
@@ -122,11 +148,13 @@ export function createCarriagewayTester(data: CityData): {
     const r = data.roads[ri]
     if (r.k === 'D') continue
     if (shouldSkipRoadForBQ(r)) continue
-    const hw = getRoadCarriagewayHalfWidth(r)
+    const baseHw = getRoadCarriagewayHalfWidth(r)
     for (let si = 0; si < r.p.length - 1; si++) {
       const [x1, z1] = r.p[si]
       const [x2, z2] = r.p[si + 1]
       if (Math.hypot(x2 - x1, z2 - z1) < 0.2) continue
+      const ov = getRoadSegmentOverride(r, x1, z1, x2, z2)
+      const hw = ov?.hw ?? baseHw
       const seg: Seg = { x1, z1, x2, z2, hw }
       const gx0 = Math.floor((Math.min(x1, x2) - hw - 1) / CELL)
       const gx1 = Math.floor((Math.max(x1, x2) + hw + 1) / CELL)
@@ -216,6 +244,7 @@ interface VehSeg {
   hw: number
   isLink: boolean
   isMajor: boolean
+  forceAdoquin: boolean
   isVirtual: boolean // Universidad slice carriageways / bridges
 }
 
@@ -657,9 +686,9 @@ export function buildStreetSurfaces(
     const r = data.roads[ri]
     if (r.k === 'D') continue
     if (shouldSkipRoadForBQ(r)) continue
-    const hw = getRoadCarriagewayHalfWidth(r)
+    const baseHw = getRoadCarriagewayHalfWidth(r)
     const isLink = isRoadLinkOrRamp(r)
-    const isMajor = (r.k === 'T' || r.k === 'P' || r.k === 'S') && !isLink
+    const baseIsMajor = (r.k === 'T' || r.k === 'P' || r.k === 'S') && !isLink
     for (let si = 0; si < r.p.length - 1; si++) {
       const [x1, z1] = r.p[si]
       const [x2, z2] = r.p[si + 1]
@@ -667,6 +696,10 @@ export function buildStreetSurfaces(
       const dz = z2 - z1
       const len = Math.hypot(dx, dz)
       if (len < 0.2) continue
+      const ov = getRoadSegmentOverride(r, x1, z1, x2, z2)
+      const hw = ov?.hw ?? baseHw
+      const forceAdoquin = Boolean(ov?.forceAdoquin)
+      const isMajor = forceAdoquin ? false : baseIsMajor
       const seg: VehSeg = {
         roadIdx: ri,
         segIdx: si,
@@ -677,6 +710,7 @@ export function buildStreetSurfaces(
         hw,
         isLink,
         isMajor,
+        forceAdoquin,
         isVirtual: false
       }
       allVehSegs.push(seg)
@@ -727,6 +761,7 @@ export function buildStreetSurfaces(
           hw,
           isLink: true,
           isMajor,
+          forceAdoquin: false,
           isVirtual: true
         }
         addVehToGrid(vseg)
@@ -950,7 +985,7 @@ export function buildStreetSurfaces(
     const midZ = 0.5 * (z1 + z2)
     const inCentro = isInsideCentroHistorico(midX, midZ)
 
-    const useAdoquin = inCentro && !seg.isMajor && !seg.isLink
+    const useAdoquin = inCentro && (seg.forceAdoquin || (!seg.isMajor && !seg.isLink))
     const cwBucket: BucketKey = useAdoquin ? 'adoquin' : 'asphalt'
     const cwScaleU = useAdoquin ? adoquinScaleU : asphaltScaleU
     const cwScaleV = useAdoquin ? adoquinScaleV : asphaltScaleV
@@ -1037,7 +1072,7 @@ export function buildStreetSurfaces(
     const maxSwOuter = inCentro ? 12.5 : 4.0
     const [midBp, midBq] = bqLoc(midX, midZ)
     const nearBQ = Math.abs(midBp) < 68 && midBq >= -135 && midBq <= 225
-    const stepLen = nearBQ ? 1.5 : inCentro ? 2.2 : 3.4
+    const stepLen = seg.forceAdoquin ? 0.55 : nearBQ ? 1.5 : inCentro ? 2.2 : 3.4
     const nSub = Math.max(1, Math.ceil(len / stepLen))
     const batter = 0.02
 

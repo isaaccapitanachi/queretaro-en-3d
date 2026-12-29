@@ -23,7 +23,8 @@ import { applyPs1VertexSnap } from './ps1Polish'
 import {
   buildStreetSurfaces,
   createCarriagewayTester,
-  getRoadCarriagewayHalfWidth
+  getRoadCarriagewayHalfWidth,
+  getRoadSegmentOverride
 } from './streetSurfaces'
 import { createUniversidadSliceHelpers, type UniversidadSliceData } from './universidadSlice'
 
@@ -615,6 +616,15 @@ const SC_OUTER: Vec2[] = [
 const SA_OUTER: Vec2[] = [
   [-870.7, 245.9], [-873.5, 231.8], [-881.0, 233.3], [-881.9, 231.4], [-890.1, 231.4], [-890.6, 238.4], [-958.2, 238.4], [-958.6, 254.9], [-957.9, 255.4], [-954.3, 254.4], [-953.1, 256.2], [-937.4, 250.7], [-936.2, 255.6], [-932.9, 255.2], [-928.7, 269.2], [-916.8, 265.4], [-914.5, 270.6], [-900.6, 265.9], [-902.3, 260.2], [-873.3, 251.8], [-873.0, 250.9], [-876.1, 246.9]
 ]
+const SD_TEMPLE_OUTER: Vec2[] = [
+  [-1082.64, 336.29], [-1076.0, 361.4], [-1067.9, 359.2], [-1066.5, 364.5],
+  [-1055.8, 361.7], [-1057.0, 356.9], [-1032.5, 350.5], [-1033.54, 346.65],
+  [-1031.69, 346.46], [-1037.44, 323.83]
+]
+const SD_ATRIUM_OUTER: Vec2[] = [
+  [-1042.66, 322.66], [-1041.85, 325.05], [-1037.44, 323.83], [-1031.69, 346.46],
+  [-1015.03, 342.65], [-1013.42, 348.68], [-1011.82, 348.14], [-1019.77, 314.87]
+]
 const HERO_SIDEWALK_EXCLUSIONS: Vec2[][] = [
   CASA_OUTER,
   SF_TEMPLE_OUTER,
@@ -625,7 +635,9 @@ const HERO_SIDEWALK_EXCLUSIONS: Vec2[][] = [
   MUSEO_OUTER,
   PALACIO_OUTER,
   SC_OUTER,
-  SA_OUTER
+  SA_OUTER,
+  SD_TEMPLE_OUTER,
+  SD_ATRIUM_OUTER
 ]
 
 function buildBuildingsMeshes(
@@ -819,8 +831,14 @@ function buildBuildingsMeshes(
     })
   }
 
+  // Exact Centro Poniente pilot indices replaced by pino_suarez_corridor.glb
+  // (index-exact so DENUE hosts b[4596]/b[4626]/b[4627] inside holes/behind stay untouched).
+  const CP_PINO_SUPPRESSED = new Set([910, 905, 897, 895, 892, 890, 888, 887, 885, 936, 932, 929, 921])
   for (const urbanlabPilot of urbanlabAllPilots) {
-    for (const ub of urbanlabPilot.buildings) {
+    const isCp = urbanlabPilot.zone === 'centro_poniente_pilot'
+    for (let uIdx = 0; uIdx < urbanlabPilot.buildings.length; uIdx++) {
+      if (isCp && CP_PINO_SUPPRESSED.has(uIdx)) continue
+      const ub = urbanlabPilot.buildings[uIdx]
       if (ub.p.length < 3) continue
       entries.push({
         pts: ub.p,
@@ -1028,6 +1046,19 @@ function buildBuildingsMeshes(
     }
     return false
   }
+  const intersectsSantoDomingo = (pts: Vec2[], cx: number, cz: number, minX: number, maxX: number, minZ: number, maxZ: number): boolean => {
+    if (maxX < -1082.7 || minX > -1011.8 || maxZ < 314.8 || minZ > 364.6) return false
+    for (const poly of [SD_TEMPLE_OUTER, SD_ATRIUM_OUTER]) {
+      if (pointInPolygon(cx, cz, poly)) return true
+      for (const [px, pz] of pts) {
+        if (pointInPolygon(px, pz, poly)) return true
+      }
+      for (const [px, pz] of poly) {
+        if (pointInPolygon(px, pz, pts)) return true
+      }
+    }
+    return false
+  }
   const intersectsHeroPoly = (pts: Vec2[], cx: number, cz: number, minX: number, maxX: number, minZ: number, maxZ: number): boolean => {
     if (maxX < -429 || minX > -314 || maxZ < 153 || minZ > 352) return false
     for (const poly of TERESITAS_POLYS) {
@@ -1085,7 +1116,7 @@ function buildBuildingsMeshes(
       // Templo de la Cruz -> b[821]/b[822]; Catedral -> b[5]; Santa Rosa PBR hero -> b[7];
       // San Francisco (Jardín Zenea hero) -> b[5365] (its whole complex is also
       // suppressed by the exact SF_TEMPLE_OUTER polygon test below)
-      if (entry.srcIdx === 821 || entry.srcIdx === 822 || entry.srcIdx === 5 || entry.srcIdx === 7 || entry.srcIdx === 5365 || entry.srcIdx === 831 || entry.srcIdx === 39) continue
+      if (entry.srcIdx === 821 || entry.srcIdx === 822 || entry.srcIdx === 5 || entry.srcIdx === 7 || entry.srcIdx === 5365 || entry.srcIdx === 831 || entry.srcIdx === 39 || entry.srcIdx === 3 || entry.srcIdx === 4) continue
       // Exclude raw duplicate OSM boxes inside Distrito Alameda superblock (replaced by real Blender GLBs + annex)
       {
         const daCos = Math.cos(0.362)
@@ -1118,6 +1149,7 @@ function buildBuildingsMeshes(
     if (intersectsPalacio(pts, cx, cz, minX, maxX, minZ, maxZ)) continue
     if (intersectsSantaClara(pts, cx, cz, minX, maxX, minZ, maxZ)) continue
     if (intersectsSanAgustin(pts, cx, cz, minX, maxX, minZ, maxZ)) continue
+    if (intersectsSantoDomingo(pts, cx, cz, minX, maxX, minZ, maxZ)) continue
     if (intersectsHeldRects(pts, minX, maxX, minZ, maxZ)) continue
 
     // Exact 2D polygon collider (NO inflated AABB invisible walls!)
@@ -2521,7 +2553,7 @@ function buildHistoricLandmarks(
   canteraTex: THREE.CanvasTexture,
   colliders: ColliderShape[],
   sampleY: (x: number, z: number) => number
-): THREE.Group {
+): { group: THREE.Group; bindLampMat: (lampGlowMat: THREE.MeshStandardMaterial) => void } {
   const group = new THREE.Group()
   const lm = data.landmarks
 
@@ -3429,7 +3461,129 @@ function buildHistoricLandmarks(
   group.add(tanque)
   addCircleCollider(lm.el_tanque[0], lm.el_tanque[1], 22.8)
 
-  return group
+  // 10. Templo y Ex Convento de Santo Domingo (+ Capilla de la Tercera Orden,
+  // Capilla del Rosario, atrio, ala conventual de 4 arcos y Cruz Atrial) —
+  // HD-first PBR Blender hero (scripts/blender/build_santo_domingo.py;
+  // refs/pino_suarez/santo_domingo_footprint.json). OSM b[3]/b[4] suppressed
+  // above by index and cp[911] trimmed in urbanlab_centro_poniente.json.
+  const SD_NO_CAST_SHADOW = new Set(['SD_Atrium', 'SD_Glass', 'SD_ArtAtlas', 'SD_WoodDoor'])
+  const SD_NO_PS1_SNAP = new Set(['SD_Glass'])
+  const santoDomingoHero = new THREE.Group()
+  santoDomingoHero.name = 'hero-santo-domingo'
+  santoDomingoHero.position.set(-1056.904, sampleY(-1056.904, 343.632), 343.632)
+  santoDomingoHero.matrixAutoUpdate = false
+  santoDomingoHero.updateMatrix()
+  void loadPbrGlb('./models/santo_domingo.glb', { cloneMaterials: false, applySnap: false })
+    .then((loaded) => {
+      loaded.scene.traverse((obj) => {
+        const mesh = obj as THREE.Mesh
+        if (mesh.isMesh) {
+          mesh.castShadow = !SD_NO_CAST_SHADOW.has(mesh.name)
+          mesh.receiveShadow = mesh.name !== 'SD_Glass'
+          if (SD_NO_PS1_SNAP.has(mesh.name)) {
+            mesh.userData.noPs1Snap = true
+          }
+        }
+        obj.matrixAutoUpdate = false
+        obj.updateMatrix()
+      })
+      applyPs1VertexSnap(loaded.scene)
+      santoDomingoHero.add(loaded.scene)
+    })
+    .catch(() => {
+      addChurch(-1056.9, 343.6, { naveW: 16, naveL: 34, towerH: 26, domeColor: tileDomeMat, rot: 0.255 })
+    })
+  group.add(santoDomingoHero)
+  colliders.push({
+    kind: 'poly',
+    pts: SD_TEMPLE_OUTER,
+    minX: -1082.64, maxX: -1031.69, minZ: 323.83, maxZ: 364.5
+  })
+  addCircleCollider(-1023.2, 329.6, 1.4) // Cruz Atrial pedestal inside open atrium
+
+  // 11. Corredor héroe Calle José María Pino Suárez (Melchor Ocampo <-> Vicente Guerrero):
+  // Fuente de Santo Domingo (Caja de Agua), fachadas coloniales de ambos lados,
+  // cascadas de bugambilia, ciprés, bolardos y 6 farolas de pared (LampGlassEmissive).
+  // Built by scripts/blender/build_pino_suarez_corridor.py; cp[910..885, 936..921]
+  // suppressed by exact index above so DENUE hosts b[4596/4626/4627] stay intact.
+  let sharedLandmarkLampMat: THREE.MeshStandardMaterial | null = null
+  const psLampMats: THREE.MeshStandardMaterial[] = []
+  const bindLampMat = (lampGlowMat: THREE.MeshStandardMaterial) => {
+    sharedLandmarkLampMat = lampGlowMat
+    for (const m of psLampMats) {
+      m.emissive.copy(lampGlowMat.emissive)
+      m.emissiveIntensity = lampGlowMat.emissiveIntensity
+    }
+  }
+  const PS_NO_CAST_SHADOW = new Set([
+    'PS_WindowGlass', 'PS_Water', 'PS_SignsAtlas', 'PS_LampGlassEmissive',
+    'PS_IvyCurtain', 'PS_BougFuchsia', 'PS_BougPurple', 'PS_TreeLeaf'
+  ])
+  const PS_NO_PS1_SNAP = new Set(['PS_WindowGlass', 'PS_IvyCurtain', 'PS_SignsAtlas'])
+  const pinoSuarezHero = new THREE.Group()
+  pinoSuarezHero.name = 'hero-pino-suarez-corridor'
+  pinoSuarezHero.position.set(-1080.35, sampleY(-1080.35, 331.3), 331.3)
+  pinoSuarezHero.matrixAutoUpdate = false
+  pinoSuarezHero.updateMatrix()
+  void loadPbrGlb('./models/pino_suarez_corridor.glb', { cloneMaterials: true, applySnap: false })
+    .then((loaded) => {
+      const lampMats = loaded.findMaterials((name) => name.includes('LampGlassEmissive'))
+      psLampMats.push(...lampMats)
+      if (lampMats.length > 0 && sharedLandmarkLampMat) {
+        for (const m of lampMats) {
+          m.emissive.copy(sharedLandmarkLampMat.emissive)
+          m.emissiveIntensity = sharedLandmarkLampMat.emissiveIntensity
+        }
+      }
+      loaded.scene.traverse((obj) => {
+        const mesh = obj as THREE.Mesh
+        if (mesh.isMesh) {
+          mesh.castShadow = !PS_NO_CAST_SHADOW.has(mesh.name)
+          mesh.receiveShadow = mesh.name !== 'PS_WindowGlass' && mesh.name !== 'PS_LampGlassEmissive'
+          if (PS_NO_PS1_SNAP.has(mesh.name)) {
+            mesh.userData.noPs1Snap = true
+          }
+          if (lampMats.length > 0) {
+            const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+            if (mats.some((m) => lampMats.includes(m as THREE.MeshStandardMaterial))) {
+              mesh.onBeforeRender = () => {
+                if (!sharedLandmarkLampMat) return
+                for (const m of lampMats) {
+                  m.emissive.copy(sharedLandmarkLampMat.emissive)
+                  m.emissiveIntensity = sharedLandmarkLampMat.emissiveIntensity
+                }
+              }
+            }
+          }
+        }
+        obj.matrixAutoUpdate = false
+        obj.updateMatrix()
+      })
+      applyPs1VertexSnap(loaded.scene)
+      pinoSuarezHero.add(loaded.scene)
+    })
+    .catch(() => {
+      // Keep street playable if corridor GLB fails to load
+    })
+  group.add(pinoSuarezHero)
+  const PS_COLLIDERS: { pts: Vec2[]; minX: number; maxX: number; minZ: number; maxZ: number }[] = [
+    { pts: [[-1123.5, 333.96], [-1141.61, 337.07], [-1138.72, 346.92], [-1109.04, 337.06], [-1112.42, 323.72], [-1125.11, 327.93], [-1125.11, 327.94], [-1125.14, 327.94]], minX: -1141.61, maxX: -1109.04, minZ: 323.72, maxZ: 346.92 }, // cp[910]
+    { pts: [[-1109.01, 337.05], [-1096.76, 332.89], [-1098.75, 326.29], [-1106.1, 327.69], [-1107.22, 321.99], [-1112.4, 323.71]], minX: -1112.4, maxX: -1096.76, minZ: 321.99, maxZ: 337.05 }, // cp[905]
+    { pts: [[-1090.47, 330.75], [-1092.09, 325.01], [-1098.72, 326.28], [-1096.73, 332.88]], minX: -1098.72, maxX: -1090.47, minZ: 325.01, maxZ: 332.88 }, // cp[897]
+    { pts: [[-1084.33, 328.66], [-1089.4, 312.63], [-1094.18, 313.54], [-1092.09, 325.01], [-1090.47, 330.75]], minX: -1094.18, maxX: -1084.33, minZ: 312.63, maxZ: 330.75 }, // cp[895]
+    { pts: [[-1084.3, 328.65], [-1078.2, 326.58], [-1082.91, 311.4], [-1089.37, 312.62]], minX: -1089.37, maxX: -1078.2, minZ: 311.4, maxZ: 328.65 }, // cp[892]
+    { pts: [[-1078.18, 326.57], [-1072.18, 324.53], [-1076.76, 309.69], [-1080.61, 310.96], [-1082.89, 311.39]], minX: -1082.89, maxX: -1072.18, minZ: 309.69, maxZ: 326.57 }, // cp[890]
+    { pts: [[-1072.15, 324.52], [-1066.82, 322.71], [-1071.53, 307.96], [-1076.74, 309.68]], minX: -1076.74, maxX: -1066.82, minZ: 307.96, maxZ: 324.52 }, // cp[888]
+    { pts: [[-1066.79, 322.7], [-1061.91, 321.04], [-1066.36, 306.26], [-1071.5, 307.95]], minX: -1071.5, maxX: -1061.91, minZ: 306.26, maxZ: 322.7 }, // cp[887]
+    { pts: [[-1061.88, 321.03], [-1057.45, 319.52], [-1058.62, 315.06], [-1058.59, 315.05], [-1059.17, 312.87], [-1059.2, 312.88], [-1061.6, 303.77], [-1064.16, 304.63], [-1064.68, 305.7], [-1066.34, 306.25]], minX: -1066.34, maxX: -1057.45, minZ: 303.77, maxZ: 321.03 }, // cp[885]
+    { pts: [[-1130.42, 376.54], [-1108.13, 370.13], [-1107.77, 371.39], [-1104.97, 370.55], [-1112.82, 346.33], [-1137.08, 354.58]], minX: -1137.08, maxX: -1104.97, minZ: 346.33, maxZ: 376.54 }, // cp[936]
+    { pts: [[-1112.79, 346.32], [-1104.94, 370.54], [-1096.97, 368.16], [-1097.81, 365.19], [-1106.0, 366.79], [-1108.69, 353.1], [-1102.19, 351.84], [-1104.88, 343.63]], minX: -1112.79, maxX: -1096.97, minZ: 343.63, maxZ: 370.54 }, // cp[932]
+    { pts: [[-1090.12, 366.32], [-1087.05, 365.47], [-1087.2, 364.93], [-1087.23, 364.94], [-1092.67, 345.29], [-1095.38, 345.87], [-1096.82, 340.89], [-1104.88, 343.63], [-1102.19, 351.84], [-1093.8, 350.21], [-1091.73, 361.15]], minX: -1104.88, maxX: -1087.05, minZ: 340.89, maxZ: 366.32 }, // cp[929]
+    { pts: [[-1095.36, 345.84], [-1092.65, 345.25], [-1087.21, 364.9], [-1085.37, 364.48], [-1085.6, 363.47], [-1083.58, 363.01], [-1083.91, 361.55], [-1080.9, 360.87], [-1080.77, 361.45], [-1076.5, 360.48], [-1078.91, 351.52], [-1078.71, 351.466], [-1082.703, 336.364], [-1096.79, 340.88]], minX: -1096.79, maxX: -1076.5, minZ: 336.364, maxZ: 364.9 } // cp[921]
+  ]
+  for (const c of PS_COLLIDERS) colliders.push({ kind: 'poly', ...c })
+
+  return { group, bindLampMat }
 }
 
 function buildTreesAndLamps(
@@ -3587,10 +3741,19 @@ function buildTreesAndLamps(
     [-1176.57, 546.45],
     [-1232.13, 565.34]
   ]
+  const pinoSuarezTreeExcl: Vec2[] = [
+    [-1143.7, 348.4],
+    [-1019.6, 306.2],
+    [-1017.0, 314.2],
+    [-1141.1, 356.4]
+  ]
   const filteredTrees = treePoints.filter(
     (t) =>
       isClearOfRoads(t.x, t.z) &&
       !pointInPolygon(t.x, t.z, santaRosaTreeExcl) &&
+      !pointInPolygon(t.x, t.z, SD_TEMPLE_OUTER) &&
+      !pointInPolygon(t.x, t.z, SD_ATRIUM_OUTER) &&
+      !pointInPolygon(t.x, t.z, pinoSuarezTreeExcl) &&
       !(skipLegacyTree?.(t.x, t.z))
   )
 
@@ -4228,7 +4391,8 @@ export function buildCity(
   // Detailed reconstructed Blvd. Bernardo Quintana × Calzada de los Arcos crossing
   group.add(buildBQCrossing(colliders))
 
-  group.add(buildHistoricLandmarks(data, canteraTex, colliders, sampleY))
+  const landmarks = buildHistoricLandmarks(data, canteraTex, colliders, sampleY)
+  group.add(landmarks.group)
 
   const foliage = buildTreesAndLamps(
     data,
@@ -4242,6 +4406,7 @@ export function buildCity(
   )
   group.add(foliage.group)
   alameda.bindLampMat(foliage.lampGlowMat)
+  landmarks.bindLampMat(foliage.lampGlowMat)
   group.add(buildDistantHorizon(sampleY))
 
 
@@ -4281,10 +4446,12 @@ export function buildCity(
   for (const r of data.roads) {
     if (r.k === 'D') continue
     // EXACT 1:1 single source of truth with the visual curb edge in streetSurfaces.ts
-    const hw = getRoadCarriagewayHalfWidth(r)
+    const baseHw = getRoadCarriagewayHalfWidth(r)
     for (let i = 0; i < r.p.length - 1; i++) {
       const [x1, z1] = r.p[i]
       const [x2, z2] = r.p[i + 1]
+      const ov = getRoadSegmentOverride(r, x1, z1, x2, z2)
+      const hw = ov?.hw ?? baseHw
       const seg: DrivableSeg = { x1, z1, x2, z2, hw }
       const x0 = Math.floor((Math.min(x1, x2) - hw) / DCELL)
       const x1c = Math.floor((Math.max(x1, x2) + hw) / DCELL)

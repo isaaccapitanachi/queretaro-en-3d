@@ -786,6 +786,20 @@ async function init() {
       z: 252,
       yaw: yawTo(-10, -3) // Calle Pino Suárez east of the temple, facing the facade retablo
     },
+    'pino-suarez': {
+      id: 'pino-suarez',
+      label: 'Calle Pino Suárez · Fuente y Santo Domingo',
+      x: -1140.5,
+      z: 351.75,
+      yaw: yawTo(63.61, -17.93) // ENE from Melchor Ocampo framing Fuente, orange corner, bougainvilleas & 3 red domes
+    },
+    'santo-domingo': {
+      id: 'santo-domingo',
+      label: 'Templo de Santo Domingo · Vicente Guerrero',
+      x: -1013.8,
+      z: 329.0,
+      yaw: yawTo(-24.7, 11.0) // WSW on Vicente Guerrero facing atrium, cross, 4 convent arches & twin portals
+    },
     constitucion: {
       id: 'constitucion',
       label: 'Plaza Constitución · Fuente danzante',
