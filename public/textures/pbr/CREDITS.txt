@@ -1,12 +1,20 @@
 # PBR Texture Credits (public/textures/pbr/)
 
-All base photographic PBR textures (`*_diff.jpg`, `*_nor.jpg`, `*_rough.jpg`) are downscaled to 512x512 from **Poly Haven** assets licensed under **CC0 1.0 Universal (Public Domain Dedication)**.
+All base photographic PBR textures (`*_diff.*`, `*_nor.*`, `*_rough.*`) are downscaled to 512x512 (or 512x256 for vertical curbs) and color-/roughness-calibrated from **Poly Haven** assets licensed under **CC0 1.0 Universal (Public Domain Dedication)**.
 
-- `asphalt_*` -> `asphalt_02` (https://polyhaven.com/a/asphalt_02) — CC0 1.0
+- `asphalt_*` -> `asphalt_01` (https://polyhaven.com/a/asphalt_01) — CC0 1.0 *(updated in-place from `asphalt_02` to remove repeating vertical crack; physical tile `3.20 × 3.20 m`)*
 - `pavers_*` -> `concrete_pavers` (https://polyhaven.com/a/concrete_pavers) — CC0 1.0
 - `stone_*` -> `medieval_blocks_03` (https://polyhaven.com/a/medieval_blocks_03) — CC0 1.0
 - `plaster_*` -> `painted_plaster_wall` (https://polyhaven.com/a/painted_plaster_wall) — CC0 1.0
 - `bark_*` -> `bark_willow` (https://polyhaven.com/a/bark_willow) — CC0 1.0
+- `centro_adoquin_*.webp` -> `cobblestone_pavement` (https://polyhaven.com/a/cobblestone_pavement) — CC0 1.0 *(regraded warm porphyry/terracotta-grey, mortar AO & crown roughness calibrated; courses run along U; physical tile `2.50 × 2.50 m`)*
+- `centro_sidewalk_*.webp` -> `concrete_pavement` (https://polyhaven.com/a/concrete_pavement) — CC0 1.0 *(regraded warm sand-cantera running-bond slabs; physical tile `2.40 × 3.00 m`, ~`0.80 × 0.50 m` slabs)*
+- `urban_sidewalk_*.webp` -> `granite_tile_03` (https://polyhaven.com/a/granite_tile_03) — CC0 1.0 *(regraded warm-grey brushed concrete; physical tile `2.10 × 1.40 m`, exact `0.70 × 0.70 m` slabs)*
+- `pedestrian_cantera_*.webp` -> `sandstone_blocks_08` (https://polyhaven.com/a/sandstone_blocks_08) — CC0 1.0 *(regraded arena-terracotta cantera ashlar + micro-grain from `concrete_pavement` + enhanced joint normals; physical tile `3.00 × 3.00 m`)*
+
+Derived vertical curb maps (512x256 WebP, MIT; grain extracted from CC0 Poly Haven sources above, with procedural block joints, sunlit top chamfer bevel, and damp/grimy gutter base, `v=0` bottom -> `v=1` top lip):
+- `curb_cantera_*.webp` — grain from `concrete_pavement` (CC0 1.0), 4 blocks per repeat (`2.40 × 0.20 m`)
+- `curb_concrete_*.webp` — grain from `asphalt_01` (CC0 1.0), 2 blocks per repeat (`2.40 × 0.20 m`)
 
 Procedural maps generated locally for Querétaro en 3D (MIT):
 - `water_normal.png` — tileable multi-directional water ripple normal map (512x512)

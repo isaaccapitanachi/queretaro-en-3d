@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import type { QrobusStop, QrobusStopsData } from './types'
 import { applyPs1Filter } from './ps1Textures'
+import { getSidewalkSurfaceY } from './streetSurfaces'
 
 /**
  * Real QroBus stops from the official AMEQ GTFS feed (see scripts/build_qrobus_stops.py).
@@ -243,13 +244,16 @@ export function buildQrobusStops(
   })
 
   // Prototype geometries (disposed cleanly after merging)
-  const postGeo = new THREE.BoxGeometry(0.12, SHELTER_H, 0.12)
+  // Posts, bench plinth & sign pole extend 0.14 m below y=0 so sloped curbs or
+  // the slightly lower Av. Universidad slice shoulder (+0.142) never show floating bases.
+  const FOOT_EMBED = 0.14
+  const postGeo = new THREE.BoxGeometry(0.12, SHELTER_H + FOOT_EMBED, 0.12)
   const roofGeo = new THREE.BoxGeometry(SHELTER_LEN + 0.4, 0.14, SHELTER_DEPTH + 0.45)
   const fasciaGeo = new THREE.BoxGeometry(SHELTER_LEN + 0.4, 0.24, 0.07)
-  const benchBlockGeo = new THREE.BoxGeometry(SHELTER_LEN - 0.5, 0.46, 0.52)
+  const benchBlockGeo = new THREE.BoxGeometry(SHELTER_LEN - 0.5, 0.46 + FOOT_EMBED, 0.52)
   const benchTopGeo = new THREE.BoxGeometry(SHELTER_LEN - 0.4, 0.09, 0.62)
   const panelGeo = new THREE.BoxGeometry(SHELTER_LEN - 0.3, 0.48, 0.05)
-  const signPoleGeo = new THREE.CylinderGeometry(0.045, 0.055, 3.1, 8)
+  const signPoleGeo = new THREE.CylinderGeometry(0.045, 0.055, 3.1 + FOOT_EMBED, 8)
   const busSignGeo = new THREE.BoxGeometry(0.62, 0.62, 0.04)
   const codePlateGeo = new THREE.BoxGeometry(0.5, 0.2, 0.03)
 
@@ -279,7 +283,7 @@ export function buildQrobusStops(
 
   for (let i = 0; i < stops.length; i++) {
     const stop = stops[i]
-    const sy = sampleY(stop.x, stop.z)
+    const sy = getSidewalkSurfaceY(stop.x, stop.z, sampleY)
     pos.set(stop.x, sy, stop.z)
     quat.setFromAxisAngle(yAxis, stop.face ?? stop.yaw)
     stopMat.compose(pos, quat, unitScale)
@@ -292,19 +296,19 @@ export function buildQrobusStops(
     // Four shelter posts
     for (const px of [-SHELTER_LEN / 2 + 0.18, SHELTER_LEN / 2 - 0.18]) {
       for (const pz of [-SHELTER_DEPTH / 2 + 0.12, SHELTER_DEPTH / 2 - 0.12]) {
-        pushLocal(blackGeos, postGeo, px, SHELTER_H / 2, pz)
+        pushLocal(blackGeos, postGeo, px, (SHELTER_H - FOOT_EMBED) / 2, pz)
       }
     }
     // Fascia band, panel backing, bench block & bench top
     pushLocal(blackGeos, fasciaGeo, 0, SHELTER_H + 0.02, SHELTER_DEPTH / 2 + 0.2)
     pushLocal(blackGeos, panelGeo, 0, SHELTER_H - 0.32, SHELTER_DEPTH / 2 - 0.05)
-    pushLocal(blackGeos, benchBlockGeo, 0, 0.23, -SHELTER_DEPTH / 2 + 0.32)
+    pushLocal(blackGeos, benchBlockGeo, 0, (0.46 - FOOT_EMBED) / 2, -SHELTER_DEPTH / 2 + 0.32)
     pushLocal(blackGeos, benchTopGeo, 0, 0.5, -SHELTER_DEPTH / 2 + 0.34)
 
     // Separate sign pole, bus pictogram backing & code plate backing
     const sx = SHELTER_LEN / 2 + 0.65
     const sz = SHELTER_DEPTH / 2 + 0.25
-    pushLocal(poleGeos, signPoleGeo, sx, 3.1 / 2, sz)
+    pushLocal(poleGeos, signPoleGeo, sx, (3.1 - FOOT_EMBED) / 2, sz)
     pushLocal(poleGeos, busSignGeo, sx, 2.82, sz)
     pushLocal(poleGeos, codePlateGeo, sx, 2.38, sz)
 

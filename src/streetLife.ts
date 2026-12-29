@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import type { CityBuilding, CityData, CityRoad, TimeOfDay, Vec2 } from './types'
 import { bqLoc } from './arcosCrossing'
+import { ANDADOR_TOP_Y_OFFSET, SIDEWALK_TOP_Y_OFFSET } from './streetSurfaces'
 import {
   applyPs1Filter,
   getPs1SidewalkTexture,
@@ -1537,8 +1538,8 @@ function buildInstancedPedestrians(
     { x0: -362, z0: 545, x1: -232, z1: 590, count: 5, baseY: 0.08 },
     { x0: -318, z0: 452, x1: -268, z1: 608, count: 4, baseY: 0.08 },
     // Calzada de los Arcos wide stone sidewalks (well clear of carriageways & BQ exclusion)
-    { x0: p1[0] + aux * 95 + anx * 16.5, z0: p1[1] + auz * 95 + anz * 16.5, x1: p1[0] + aux * 420 + anx * 16.5, z1: p1[1] + auz * 420 + anz * 16.5, count: 6, baseY: 0.08 },
-    { x0: p1[0] + aux * 110 - anx * 17.5, z0: p1[1] + auz * 110 - anz * 17.5, x1: p1[0] + aux * 430 - anx * 17.5, z1: p1[1] + auz * 430 - anz * 17.5, count: 5, baseY: 0.08 }
+    { x0: p1[0] + aux * 95 + anx * 16.5, z0: p1[1] + auz * 95 + anz * 16.5, x1: p1[0] + aux * 420 + anx * 16.5, z1: p1[1] + auz * 420 + anz * 16.5, count: 6, baseY: SIDEWALK_TOP_Y_OFFSET },
+    { x0: p1[0] + aux * 110 - anx * 17.5, z0: p1[1] + auz * 110 - anz * 17.5, x1: p1[0] + aux * 430 - anx * 17.5, z1: p1[1] + auz * 430 - anz * 17.5, count: 5, baseY: SIDEWALK_TOP_Y_OFFSET }
   ]
 
   // Also add lively strollers directly along verified Centro pedestrian andadores (k === 'D')
@@ -1551,7 +1552,7 @@ function buildInstancedPedestrians(
       if (mx < -860 || mx > -370 || mz < -175 || mz > 145) continue
       const len = Math.hypot(b[0] - a[0], b[1] - a[1])
       if (len < 18) continue
-      routes.push({ x0: a[0], z0: a[1], x1: b[0], z1: b[1], count: 2, baseY: 0.092 })
+      routes.push({ x0: a[0], z0: a[1], x1: b[0], z1: b[1], count: 2, baseY: ANDADOR_TOP_Y_OFFSET })
       if (routes.length >= 36) break
     }
     if (routes.length >= 36) break

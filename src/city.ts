@@ -11,16 +11,20 @@ import {
 import { buildBQCrossing } from './arcosCrossingBuild'
 import {
   applyPs1Filter,
-  getPs1AdoquinTexture,
-  getPs1AsphaltTexture,
   getPs1FoliageTexture,
   getPs1GrassTexture,
   getPs1RoofTexture,
   getPs1SidewalkTexture,
   getPs1StuccoTexture
 } from './ps1Textures'
+import type { StreetMaterialLibrary } from './pbrTextures'
 import { loadPbrGlb, loadPs1Glb } from './glbLoader'
 import { applyPs1VertexSnap } from './ps1Polish'
+import {
+  buildStreetSurfaces,
+  createCarriagewayTester,
+  getRoadCarriagewayHalfWidth
+} from './streetSurfaces'
 import { createUniversidadSliceHelpers, type UniversidadSliceData } from './universidadSlice'
 
 export type ColliderShape =
@@ -50,6 +54,7 @@ export interface AerialCityOptions {
   urbanlabZenea?: UrbanLabPilotData
   urbanlabPilots?: UrbanLabPilotData[]
   universidadSlice?: UniversidadSliceData
+  streetPbrLib?: StreetMaterialLibrary
 }
 
 export interface CityWorld {
@@ -58,10 +63,11 @@ export interface CityWorld {
   lampGlowMat: THREE.MeshStandardMaterial
   aqueductGlowMat: THREE.MeshStandardMaterial
   aqueductLights: THREE.PointLight[]
+  streetStats?: { chunks: number; meshes: number; triangles: number; pbrActive: boolean }
   setSurfaceMode: (mode: SurfaceMode) => void
   setWetness: (w: number) => void
   updateLights: (focusX: number, focusZ: number) => void
-  resolveCollision: (x: number, z: number, radius: number) => { x: number; z: number; hit: boolean; hitBoundary: boolean }
+  resolveCollision: (x: number, z: number, radius: number, yaw?: number) => { x: number; z: number; hit: boolean; hitBoundary: boolean }
   getNearestDistrict: (x: number, z: number) => string
   getStreetAt: (x: number, z: number) => string
 }
@@ -565,6 +571,63 @@ function makeSoftAmberHaloTexture(): THREE.CanvasTexture {
   return tex
 }
 
+// Shared hero outer polygons (used for building suppression AND keeping raised sidewalks out of patios/forecourts)
+const CASA_OUTER: Vec2[] = [
+  [-527.5, -94.8], [-557.7, -78.6], [-551.0, -66.2], [-560.3, -61.1],
+  [-565.4, -58.4], [-557.7, -44.1], [-554.1, -37.5], [-546.8, -41.4],
+  [-538.7, -26.3], [-517.2, -37.9], [-501.4, -46.4]
+]
+const SF_TEMPLE_OUTER: Vec2[] = [
+  [-678.2, -1.4], [-676.6, 2.8], [-683.2, 5.3], [-676.4, 23.0],
+  [-668.9, 20.2], [-669.8, 17.9], [-668.9, 17.5], [-666.1, 25.0],
+  [-651.1, 19.3], [-653.9, 11.8], [-626.8, 1.6], [-631.8, -11.5],
+  [-668.2, 2.3], [-670.7, -4.3]
+]
+const TERESITAS_POLYS: Vec2[][] = [
+  [[-402.4, 251.3], [-389.8, 281.5], [-386.0, 291.0], [-370.4, 284.7], [-386.8, 245.6]],
+  [[-386.7, 238.7], [-408.3, 246.6], [-405.8, 253.2], [-384.3, 245.2]],
+  [[-428, 258], [-395, 242], [-396, 256], [-428, 270]],
+  [[-352.4, 360], [-383.9, 309.3], [-412.3, 258], [-426.1, 258], [-394.2, 315.4], [-366.5, 360]]
+]
+const PUERTA_OUTER: Vec2[] = [
+  [314.9, 753.4], [316.4, 765.8], [307.4, 767.0], [333.8, 974.5], [392.3, 967.1],
+  [399.8, 963.8], [405.7, 962.7], [411.5, 993.8], [446.6, 987.4], [456.2, 980.9],
+  [465.9, 949.5], [467.7, 943.8], [473.7, 912.3], [471.4, 894.8], [470.5, 888.0],
+  [469.5, 877.9], [461.3, 845.6], [446.4, 813.9], [436.8, 793.6], [417.1, 782.0],
+  [372.0, 777.7], [350.9, 774.6], [341.6, 766.0]
+]
+const PUERTA_FORECOURT: Vec2[] = [[336, 750], [400, 752], [401, 782], [338, 781]]
+const TEATRO_OUTER: Vec2[] = [
+  [-822.1, -155.2], [-797.1, -163.5], [-787.9, -136.3], [-821.0, -125.2], [-827.4, -144.3]
+]
+const MUSEO_OUTER: Vec2[] = [
+  [-672.3, 32.9], [-644.9, 105.3], [-599.7, 88.1], [-622.4, 28.2], [-636.4, 33.6], [-641.2, 21.1]
+]
+const PALACIO_OUTER: Vec2[] = [
+  [-1008.15, 212.33], [-1017.54, 183.85], [-1028.3, 185.89], [-1030.79, 173.2],
+  [-1021.64, 171.4], [-1024.1, 163.95], [-1052.29, 174.69], [-1037.88, 221.44]
+]
+const SC_OUTER: Vec2[] = [
+  [-1013.2, 116.6], [-1008.5, 128.8], [-1002.7, 126.6], [-1001.6, 129.3],
+  [-990.5, 125.1], [-991.5, 122.3], [-949.5, 106.2], [-954.2, 93.9],
+  [-996.3, 110.1], [-997.1, 108.1], [-1008.2, 112.4], [-1007.5, 114.3]
+]
+const SA_OUTER: Vec2[] = [
+  [-870.7, 245.9], [-873.5, 231.8], [-881.0, 233.3], [-881.9, 231.4], [-890.1, 231.4], [-890.6, 238.4], [-958.2, 238.4], [-958.6, 254.9], [-957.9, 255.4], [-954.3, 254.4], [-953.1, 256.2], [-937.4, 250.7], [-936.2, 255.6], [-932.9, 255.2], [-928.7, 269.2], [-916.8, 265.4], [-914.5, 270.6], [-900.6, 265.9], [-902.3, 260.2], [-873.3, 251.8], [-873.0, 250.9], [-876.1, 246.9]
+]
+const HERO_SIDEWALK_EXCLUSIONS: Vec2[][] = [
+  CASA_OUTER,
+  SF_TEMPLE_OUTER,
+  ...TERESITAS_POLYS,
+  PUERTA_OUTER,
+  PUERTA_FORECOURT,
+  TEATRO_OUTER,
+  MUSEO_OUTER,
+  PALACIO_OUTER,
+  SC_OUTER,
+  SA_OUTER
+]
+
 function buildBuildingsMeshes(
   data: CityData,
   colliders: ColliderShape[],
@@ -875,12 +938,6 @@ function buildBuildingsMeshes(
     }
     return false
   }
-  // Casa de la Corregidora hero footprint (OSM way 34855779 outer, game metres)
-  const CASA_OUTER: Vec2[] = [
-    [-527.5, -94.8], [-557.7, -78.6], [-551.0, -66.2], [-560.3, -61.1],
-    [-565.4, -58.4], [-557.7, -44.1], [-554.1, -37.5], [-546.8, -41.4],
-    [-538.7, -26.3], [-517.2, -37.9], [-501.4, -46.4]
-  ]
   const intersectsCasa = (pts: Vec2[], cx: number, cz: number, minX: number, maxX: number, minZ: number, maxZ: number): boolean => {
     if (maxX < -565.4 || minX > -501.4 || maxZ < -94.8 || minZ > -26.3) return false
     if (pointInPolygon(cx, cz, CASA_OUTER)) return true
@@ -892,17 +949,6 @@ function buildBuildingsMeshes(
     }
     return false
   }
-  // Templo de San Francisco hero footprint (Jardín Zenea ensemble, Blender GLB):
-  // nave + tower + south chapel + atrio rects in the temple PCA frame
-  // (centroid (-648, 2.1), theta -0.3623; see JARDIN_ZENEA_FUENTES.md §6).
-  // The zenea pilot block zenea[73] was additionally clipped against this
-  // polygon +0.35 m in its JSON, so the Museo Regional block stays rendered.
-  const SF_TEMPLE_OUTER: Vec2[] = [
-    [-678.2, -1.4], [-676.6, 2.8], [-683.2, 5.3], [-676.4, 23.0],
-    [-668.9, 20.2], [-669.8, 17.9], [-668.9, 17.5], [-666.1, 25.0],
-    [-651.1, 19.3], [-653.9, 11.8], [-626.8, 1.6], [-631.8, -11.5],
-    [-668.2, 2.3], [-670.7, -4.3]
-  ]
   const intersectsSFTemple = (pts: Vec2[], cx: number, cz: number, minX: number, maxX: number, minZ: number, maxZ: number): boolean => {
     if (maxX < -683.2 || minX > -626.8 || maxZ < -11.5 || minZ > 25.0) return false
     if (pointInPolygon(cx, cz, SF_TEMPLE_OUTER)) return true
@@ -914,29 +960,6 @@ function buildBuildingsMeshes(
     }
     return false
   }
-  // Teresitas hero suppression polygons (temple relation 12938994 outer, portico
-  // escalinata strip, north Curia strip along Reforma, west Conservatorio strip
-  // along Calle Vergara Sur — the real block-perimeter distribution; the old
-  // SE-quad Vergara strip was removed so the east cloister ranges render again)
-  const TERESITAS_POLYS: Vec2[][] = [
-    [[-402.4, 251.3], [-389.8, 281.5], [-386.0, 291.0], [-370.4, 284.7], [-386.8, 245.6]],
-    [[-386.7, 238.7], [-408.3, 246.6], [-405.8, 253.2], [-384.3, 245.2]],
-    [[-428, 258], [-395, 242], [-396, 256], [-428, 270]],
-    [[-352.4, 360], [-383.9, 309.3], [-412.3, 258], [-426.1, 258], [-394.2, 315.4], [-366.5, 360]]
-  ]
-  // Puerta La Victoria mall footprint (OSM b[831] outer, game metres)
-  const PUERTA_OUTER: Vec2[] = [
-    [314.9, 753.4], [316.4, 765.8], [307.4, 767.0], [333.8, 974.5], [392.3, 967.1],
-    [399.8, 963.8], [405.7, 962.7], [411.5, 993.8], [446.6, 987.4], [456.2, 980.9],
-    [465.9, 949.5], [467.7, 943.8], [473.7, 912.3], [471.4, 894.8], [470.5, 888.0],
-    [469.5, 877.9], [461.3, 845.6], [446.4, 813.9], [436.8, 793.6], [417.1, 782.0],
-    [372.0, 777.7], [350.9, 774.6], [341.6, 766.0]
-  ]
-  // North forecourt between Av. Constituyentes and the mall's north face:
-  // two Centro Sur pilot footprints (cs[2009]/cs[2010]) were rendering as
-  // stray houses right in the entrance plaza (reported by the user) — the
-  // real forecourt is open; no DENUE anchors inside this rect.
-  const PUERTA_FORECOURT: Vec2[] = [[336, 750], [400, 752], [401, 782], [338, 781]]
   const intersectsPuerta = (pts: Vec2[], cx: number, cz: number, minX: number, maxX: number, minZ: number, maxZ: number): boolean => {
     if (maxX < 307.4 || minX > 473.7 || maxZ < 750 || minZ > 993.8) return false
     for (const poly of [PUERTA_OUTER, PUERTA_FORECOURT]) {
@@ -950,10 +973,6 @@ function buildBuildingsMeshes(
     }
     return false
   }
-  // Teatro de la República hero footprint (OSM way 304920474 = game b[39] outer)
-  const TEATRO_OUTER: Vec2[] = [
-    [-822.1, -155.2], [-797.1, -163.5], [-787.9, -136.3], [-821.0, -125.2], [-827.4, -144.3]
-  ]
   const intersectsTeatro = (pts: Vec2[], cx: number, cz: number, minX: number, maxX: number, minZ: number, maxZ: number): boolean => {
     if (maxX < -827.4 || minX > -787.9 || maxZ < -163.5 || minZ > -125.2) return false
     if (pointInPolygon(cx, cz, TEATRO_OUTER)) return true
@@ -965,13 +984,6 @@ function buildBuildingsMeshes(
     }
     return false
   }
-  // Museo Regional hero footprint (OSM relation 4147401 outer ring; filled —
-  // the two cloister patios must stay open: OSM boxes inside the patios are
-  // suppressed too. The zenea pilot block zenea[73] was clipped against this
-  // polygon in its JSON so the west block keeps rendering.)
-  const MUSEO_OUTER: Vec2[] = [
-    [-672.3, 32.9], [-644.9, 105.3], [-599.7, 88.1], [-622.4, 28.2], [-636.4, 33.6], [-641.2, 21.1]
-  ]
   const intersectsMuseo = (pts: Vec2[], cx: number, cz: number, minX: number, maxX: number, minZ: number, maxZ: number): boolean => {
     if (maxX < -672.3 || minX > -599.7 || maxZ < 21.1 || minZ > 105.3) return false
     if (pointInPolygon(cx, cz, MUSEO_OUTER)) return true
@@ -983,13 +995,6 @@ function buildBuildingsMeshes(
     }
     return false
   }
-  // Antiguo Palacio Municipal hero footprint (Catastro pilot cp[777] outer ring,
-  // filled — includes its NW patio infill box b[4714]; b[4748] (OXXO host) sits
-  // outside every containment test and keeps rendering north of the hero)
-  const PALACIO_OUTER: Vec2[] = [
-    [-1008.15, 212.33], [-1017.54, 183.85], [-1028.3, 185.89], [-1030.79, 173.2],
-    [-1021.64, 171.4], [-1024.1, 163.95], [-1052.29, 174.69], [-1037.88, 221.44]
-  ]
   const intersectsPalacio = (pts: Vec2[], cx: number, cz: number, minX: number, maxX: number, minZ: number, maxZ: number): boolean => {
     if (maxX < -1052.29 || minX > -1008.15 || maxZ < 163.95 || minZ > 221.44) return false
     if (pointInPolygon(cx, cz, PALACIO_OUTER)) return true
@@ -1001,13 +1006,6 @@ function buildBuildingsMeshes(
     }
     return false
   }
-  // Templo de Santa Clara hero footprint (OSM way 380472221 converted to
-  // game coords, filled; game b[4788] is only a subset of the way)
-  const SC_OUTER: Vec2[] = [
-    [-1013.2, 116.6], [-1008.5, 128.8], [-1002.7, 126.6], [-1001.6, 129.3],
-    [-990.5, 125.1], [-991.5, 122.3], [-949.5, 106.2], [-954.2, 93.9],
-    [-996.3, 110.1], [-997.1, 108.1], [-1008.2, 112.4], [-1007.5, 114.3]
-  ]
   const intersectsSantaClara = (pts: Vec2[], cx: number, cz: number, minX: number, maxX: number, minZ: number, maxZ: number): boolean => {
     if (maxX < -1013.2 || minX > -949.5 || maxZ < 93.9 || minZ > 129.3) return false
     if (pointInPolygon(cx, cz, SC_OUTER)) return true
@@ -1019,13 +1017,6 @@ function buildBuildingsMeshes(
     }
     return false
   }
-  // Templo de San Agustín hero footprint (FIX-ALINEACION: Catastro cp[768]
-  // south band + OSM b[5006] facade block, cloister excluded, Pino Suárez
-  // apron subtracted; ribbons 0.00 m². The first hand delineation was
-  // axis-aligned and ~15° crooked vs the street grid — superseded.)
-  const SA_OUTER: Vec2[] = [
-    [-870.7, 245.9], [-873.5, 231.8], [-881.0, 233.3], [-881.9, 231.4], [-890.1, 231.4], [-890.6, 238.4], [-958.2, 238.4], [-958.6, 254.9], [-957.9, 255.4], [-954.3, 254.4], [-953.1, 256.2], [-937.4, 250.7], [-936.2, 255.6], [-932.9, 255.2], [-928.7, 269.2], [-916.8, 265.4], [-914.5, 270.6], [-900.6, 265.9], [-902.3, 260.2], [-873.3, 251.8], [-873.0, 250.9], [-876.1, 246.9]
-  ]
   const intersectsSanAgustin = (pts: Vec2[], cx: number, cz: number, minX: number, maxX: number, minZ: number, maxZ: number): boolean => {
     if (maxX < -958.6 || minX > -870.7 || maxZ < 231.4 || minZ > 271.8) return false
     if (pointInPolygon(cx, cz, SA_OUTER)) return true
@@ -1399,201 +1390,11 @@ function buildBuildingsMeshes(
   return { group, buildingMat }
 }
 
-function buildRoadsMeshes(
-  data: CityData,
-  sampleY: (x: number, z: number) => number
-): { group: THREE.Group; setSurfaceMode: (mode: SurfaceMode) => void; setWetness: (w: number) => void } {
-  const group = new THREE.Group()
-
-  const majorPos: number[] = []
-  const minorPos: number[] = []
-  const pedPos: number[] = []
-  const curbPos: number[] = []
-  const dashPos: number[] = []
-
-  const addRibbon = (target: number[], pts: Vec2[], halfW: number, y: number, addDashes: boolean) => {
-    for (let i = 0; i < pts.length - 1; i++) {
-      const [x1, z1] = pts[i]
-      const [x2, z2] = pts[i + 1]
-      const dx = x2 - x1
-      const dz = z2 - z1
-      const len = Math.hypot(dx, dz)
-      if (len < 0.2) continue
-      const ux = dx / len
-      const uz = dz / len
-      const nx = -uz * halfW
-      const nz = ux * halfW
-
-      const ox = ux * (halfW * 0.36)
-      const oz = uz * (halfW * 0.36)
-      const ax0 = x1 - ox
-      const az0 = z1 - oz
-      const bx0 = x2 + ox
-      const bz0 = z2 + oz
-      const totalLen = len + halfW * 0.72
-      const steps = Math.max(1, Math.ceil(totalLen / 25))
-
-      for (let s = 0; s < steps; s++) {
-        const t0 = s / steps
-        const t1 = (s + 1) / steps
-        const sx = ax0 + (bx0 - ax0) * t0
-        const sz = az0 + (bz0 - az0) * t0
-        const ex = ax0 + (bx0 - ax0) * t1
-        const ez = az0 + (bz0 - az0) * t1
-        const lx0 = sx - nx, lz0 = sz - nz
-        const rx0 = sx + nx, rz0 = sz + nz
-        const lx1 = ex - nx, lz1 = ez - nz
-        const rx1 = ex + nx, rz1 = ez + nz
-        const ly0 = sampleY(lx0, lz0) + y
-        const ry0 = sampleY(rx0, rz0) + y
-        const ly1 = sampleY(lx1, lz1) + y
-        const ry1 = sampleY(rx1, rz1) + y
-
-        target.push(
-          lx0, ly0, lz0,
-          lx1, ly1, lz1,
-          rx1, ry1, rz1,
-          lx0, ly0, lz0,
-          rx1, ry1, rz1,
-          rx0, ry0, rz0
-        )
-      }
-
-      if (addDashes && len > 8) {
-        const dnx = -uz * 0.11
-        const dnz = ux * 0.11
-        const dyOff = y + 0.024
-        for (let d = 2; d < len - 3; d += 9.5) {
-          const sx = x1 + ux * d
-          const sz = z1 + uz * d
-          const ex = x1 + ux * Math.min(d + 3.8, len - 1)
-          const ez = z1 + uz * Math.min(d + 3.8, len - 1)
-          const lx0 = sx - dnx, lz0 = sz - dnz
-          const rx0 = sx + dnx, rz0 = sz + dnz
-          const lx1 = ex - dnx, lz1 = ez - dnz
-          const rx1 = ex + dnx, rz1 = ez + dnz
-          dashPos.push(
-            lx0, sampleY(lx0, lz0) + dyOff, lz0,
-            lx1, sampleY(lx1, lz1) + dyOff, lz1,
-            rx1, sampleY(rx1, rz1) + dyOff, rz1,
-            lx0, sampleY(lx0, lz0) + dyOff, lz0,
-            rx1, sampleY(rx1, rz1) + dyOff, rz1,
-            rx0, sampleY(rx0, rz0) + dyOff, rz0
-          )
-        }
-      }
-    }
-  }
-
-  for (const r of data.roads) {
-    if (shouldSkipRoadForBQ(r)) continue
-    if (r.k === 'T' || r.k === 'P' || r.k === 'S') {
-      // Slightly tighter carriageway (0.42 * w) + warm stone sidewalk curb apron beneath so asphalt stays off buildings
-      addRibbon(curbPos, r.p, r.w * 0.5, 0.065, false)
-      addRibbon(majorPos, r.p, r.w * 0.42, 0.11, true)
-    } else if (r.k === 'D') {
-      addRibbon(pedPos, r.p, r.w * 0.43, 0.092, false)
-    } else {
-      addRibbon(minorPos, r.p, r.w * 0.41, 0.08, false)
-    }
-  }
-
-  const makeMesh = (
-    pos: number[],
-    color: number,
-    roughness: number,
-    polyOffset: number,
-    map: THREE.CanvasTexture,
-    uvScale: number
-  ) => {
-    const geo = new THREE.BufferGeometry()
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
-    const uvs = new Float32Array((pos.length / 3) * 2)
-    for (let i = 0, j = 0; i < pos.length; i += 3, j += 2) {
-      uvs[j] = pos[i] / uvScale
-      uvs[j + 1] = pos[i + 2] / uvScale
-    }
-    geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2))
-    geo.computeVertexNormals()
-    const mat = new THREE.MeshStandardMaterial({
-      color,
-      map,
-      roughness,
-      metalness: 0.03,
-      side: THREE.DoubleSide,
-      polygonOffset: true,
-      polygonOffsetFactor: polyOffset,
-      polygonOffsetUnits: polyOffset
-    })
-    const m = new THREE.Mesh(geo, mat)
-    m.receiveShadow = true
-    return m
-  }
-
-  const curbMesh = makeMesh(curbPos, 0xede3d5, 0.94, -1, getPs1SidewalkTexture(), 4.2) // Weathered stone sidewalk curbs
-  const majorMesh = makeMesh(majorPos, 0xe4e8ee, 0.90, -3, getPs1AsphaltTexture(), 6.5) // Grainy asphalt avenues
-  const minorMesh = makeMesh(minorPos, 0xe8dfd3, 0.92, -2, getPs1AdoquinTexture(), 4.4) // Historic adoquín streets
-  const pedMesh = makeMesh(pedPos, 0xeee0cc, 0.90, -2, getPs1SidewalkTexture(), 3.8) // Centro cantera walkways
-  group.add(curbMesh, majorMesh, minorMesh, pedMesh)
-
-  const curbMat = curbMesh.material as THREE.MeshStandardMaterial
-  const majorMat = majorMesh.material as THREE.MeshStandardMaterial
-  const minorMat = minorMesh.material as THREE.MeshStandardMaterial
-  const pedMat = pedMesh.material as THREE.MeshStandardMaterial
-
-  const curbDryCol = new THREE.Color('#ede3d5')
-  const curbWetCol = new THREE.Color('#9e978d')
-  const majorDryCol = new THREE.Color('#e4e8ee')
-  const majorWetCol = new THREE.Color('#5f6875')
-  const minorDryCol = new THREE.Color('#e8dfd3')
-  const minorWetCol = new THREE.Color('#847f78')
-  const pedDryCol = new THREE.Color('#eee0cc')
-  const pedWetCol = new THREE.Color('#948a7a')
-
-  const setWetness = (rawW: number) => {
-    const w = Math.max(0, Math.min(1, rawW))
-    majorMat.color.copy(majorDryCol).lerp(majorWetCol, w)
-    majorMat.roughness = 0.90 + (0.64 - 0.90) * w
-    majorMat.metalness = 0.03 + (0.03 - 0.03) * w
-    majorMat.envMapIntensity = 0.55 + (0.82 - 0.55) * w
-
-    minorMat.color.copy(minorDryCol).lerp(minorWetCol, w)
-    minorMat.roughness = 0.92 + (0.66 - 0.92) * w
-    minorMat.metalness = 0.03 + (0.03 - 0.03) * w
-    minorMat.envMapIntensity = 0.50 + (0.78 - 0.50) * w
-
-    curbMat.color.copy(curbDryCol).lerp(curbWetCol, w)
-    curbMat.roughness = 0.94 + (0.72 - 0.94) * w
-    curbMat.envMapIntensity = 0.45 + (0.72 - 0.45) * w
-
-    pedMat.color.copy(pedDryCol).lerp(pedWetCol, w)
-    pedMat.roughness = 0.90 + (0.66 - 0.90) * w
-    pedMat.envMapIntensity = 0.48 + (0.78 - 0.48) * w
-  }
-  const setSurfaceMode = (mode: SurfaceMode) => {
-    setWetness(mode === 'damp' ? 0.55 : 0.0)
-  }
-  setWetness(0)
-
-  const dashGeo = new THREE.BufferGeometry()
-  dashGeo.setAttribute('position', new THREE.Float32BufferAttribute(dashPos, 3))
-  dashGeo.computeVertexNormals()
-  const dashMat = new THREE.MeshBasicMaterial({
-    color: 0xf4e7bd,
-    side: THREE.DoubleSide,
-    polygonOffset: true,
-    polygonOffsetFactor: -4,
-    polygonOffsetUnits: -4
-  })
-  group.add(new THREE.Mesh(dashGeo, dashMat))
-
-  return { group, setSurfaceMode, setWetness }
-}
-
 function buildParksMesh(data: CityData, sampleY: (x: number, z: number) => number): THREE.Group {
   const group = new THREE.Group()
   const grassPos: number[] = []
   const plazaPos: number[] = []
+  const { isInCarriageway, bboxTouchesRoad } = createCarriagewayTester(data)
 
   const pushTriSubdiv = (
     target: number[],
@@ -1603,10 +1404,60 @@ function buildParksMesh(data: CityData, sampleY: (x: number, z: number) => numbe
     yOff: number,
     depth: number
   ) => {
+    const minX = Math.min(ax, bx, cx)
+    const maxX = Math.max(ax, bx, cx)
+    const minZ = Math.min(az, bz, cz)
+    const maxZ = Math.max(az, bz, cz)
     const ab = Math.hypot(bx - ax, bz - az)
     const bc = Math.hypot(cx - bx, cz - bz)
     const ca = Math.hypot(ax - cx, az - cz)
-    if (depth < 2 && Math.max(ab, bc, ca) > 35) {
+    const maxEdge = Math.max(ab, bc, ca)
+    const touches = bboxTouchesRoad(minX, maxX, minZ, maxZ, 0.5)
+
+    if (touches) {
+      const mx1 = 0.5 * (ax + bx), mz1 = 0.5 * (az + bz)
+      const mx2 = 0.5 * (bx + cx), mz2 = 0.5 * (bz + cz)
+      const mx3 = 0.5 * (cx + ax), mz3 = 0.5 * (cz + az)
+      const cx0 = (ax + bx + cx) / 3, cz0 = (az + bz + cz) / 3
+      // Fast reject triangles completely clear of any road surface (still keeping DEM slope subdiv for huge tris)
+      const rBound = maxEdge * 0.72
+      if (rBound <= 68 && !isInCarriageway(cx0, cz0, rBound)) {
+        if (depth < 2 && maxEdge > 35) {
+          pushTriSubdiv(target, ax, az, mx1, mz1, mx3, mz3, yOff, depth + 1)
+          pushTriSubdiv(target, mx1, mz1, bx, bz, mx2, mz2, yOff, depth + 1)
+          pushTriSubdiv(target, mx3, mz3, mx2, mz2, cx, cz, yOff, depth + 1)
+          pushTriSubdiv(target, mx1, mz1, mx2, mz2, mx3, mz3, yOff, depth + 1)
+          return
+        }
+        target.push(
+          ax, sampleY(ax, az) + yOff, az,
+          bx, sampleY(bx, bz) + yOff, bz,
+          cx, sampleY(cx, cz) + yOff, cz
+        )
+        return
+      }
+      // Drop immediately if the entire triangle sits cleanly inside a vehicular carriageway
+      if (
+        isInCarriageway(ax, az, 0.04) &&
+        isInCarriageway(bx, bz, 0.04) &&
+        isInCarriageway(cx, cz, 0.04) &&
+        isInCarriageway(cx0, cz0, 0.04) &&
+        isInCarriageway(mx1, mz1, 0.04) &&
+        isInCarriageway(mx2, mz2, 0.04) &&
+        isInCarriageway(mx3, mz3, 0.04)
+      ) {
+        return
+      }
+      // Subdivide park triangles straddling roads down to ~1.6 m so plaza polygons never bury adoquín/asphalt
+      if (depth < 6 && maxEdge > 1.8) {
+        pushTriSubdiv(target, ax, az, mx1, mz1, mx3, mz3, yOff, depth + 1)
+        pushTriSubdiv(target, mx1, mz1, bx, bz, mx2, mz2, yOff, depth + 1)
+        pushTriSubdiv(target, mx3, mz3, mx2, mz2, cx, cz, yOff, depth + 1)
+        pushTriSubdiv(target, mx1, mz1, mx2, mz2, mx3, mz3, yOff, depth + 1)
+        return
+      }
+      if (isInCarriageway(cx0, cz0, 0.04)) return
+    } else if (depth < 2 && maxEdge > 35) {
       const mx1 = 0.5 * (ax + bx), mz1 = 0.5 * (az + bz)
       const mx2 = 0.5 * (bx + cx), mz2 = 0.5 * (bz + cz)
       const mx3 = 0.5 * (cx + ax), mz3 = 0.5 * (cz + az)
@@ -4363,7 +4214,11 @@ export function buildCity(
   group.add(parksGroup)
   const alameda = buildAlamedaHidalgo(canteraTex, colliders, sampleY)
   group.add(alameda.group)
-  const roads = buildRoadsMeshes(data, sampleY)
+  const roads = buildStreetSurfaces(data, sampleY, {
+    streetPbrLib: aerialOpts?.streetPbrLib,
+    universidadSlice: aerialOpts?.universidadSlice,
+    extraSidewalkExclusions: HERO_SIDEWALK_EXCLUSIONS
+  })
   roads.group.userData.noPs1Snap = true
   group.add(roads.group)
 
@@ -4425,7 +4280,8 @@ export function buildCity(
   const drivableGrid = new Map<string, DrivableSeg[]>()
   for (const r of data.roads) {
     if (r.k === 'D') continue
-    const hw = r.w * 0.44 + 1.2
+    // EXACT 1:1 single source of truth with the visual curb edge in streetSurfaces.ts
+    const hw = getRoadCarriagewayHalfWidth(r)
     for (let i = 0; i < r.p.length - 1; i++) {
       const [x1, z1] = r.p[i]
       const [x2, z2] = r.p[i + 1]
@@ -4475,12 +4331,12 @@ export function buildCity(
         }
       }
     }
-    const sliceRoadHw = slice.crossSection.roadHalfW + 1.3
+    const sliceRoadHw = slice.crossSection.roadHalfW
     addDrivablePolyline(slice.northRoad, sliceRoadHw)
     addDrivablePolyline(slice.southRoad, sliceRoadHw)
     for (const bridge of slice.bridges) {
       if (bridge.kind !== 'vehicular') continue
-      addDrivablePolyline(bridge.pts, bridge.width * 0.44 + 1.2)
+      addDrivablePolyline(bridge.pts, bridge.width * 0.42)
     }
   }
   // Safe landmark/spawn aprons so all 10 teleport spots remain smoothly drivable onto nearby streets
@@ -4502,7 +4358,7 @@ export function buildCity(
     return false
   }
 
-  const resolveCollision = (x: number, z: number, radius: number) => {
+  const resolveCollision = (x: number, z: number, radius: number, yaw?: number) => {
     let rx = x
     let rz = z
     let hit = false
@@ -4596,49 +4452,68 @@ export function buildCity(
       }
     }
 
-    // Strict drivable-road containment: softly slide cars back onto nearest k !== 'D' road curb
+    // Strict 1:1 curb containment: test center + front/rear axles so angled front wheels NEVER clip the curb
     if (!inSafeApron(rx, rz)) {
-      const dgX = Math.floor(rx / DCELL)
-      const dgZ = Math.floor(rz / DCELL)
-      let onRoad = false
-      let bestOvershoot = Infinity
-      let bestCx = rx
-      let bestCz = rz
-      let bestD = 0
-      let bestHW = 0
-      for (let ox = -1; ox <= 1 && !onRoad; ox++) {
-        for (let oz = -1; oz <= 1 && !onRoad; oz++) {
-          const list = drivableGrid.get(`${dgX + ox},${dgZ + oz}`)
-          if (!list) continue
-          for (let i = 0; i < list.length; i++) {
-            const s = list[i]
-            const ex = s.x2 - s.x1
-            const ez = s.z2 - s.z1
-            const l2 = ex * ex + ez * ez
-            const t = l2 > 1e-6 ? Math.max(0, Math.min(1, ((rx - s.x1) * ex + (rz - s.z1) * ez) / l2)) : 0
-            const cx = s.x1 + t * ex
-            const cz = s.z1 + t * ez
-            const d = Math.hypot(rx - cx, rz - cz)
-            if (d <= s.hw) {
-              onRoad = true
-              break
-            }
-            const over = d - s.hw
-            if (over < bestOvershoot) {
-              bestOvershoot = over
-              bestCx = cx
-              bestCz = cz
-              bestD = d
-              bestHW = s.hw
+      const tireMargin = Math.min(1.22, radius * 0.68)
+      const clampProbeToRoad = (px: number, pz: number): { dx: number; dz: number; hit: boolean } => {
+        if (inSafeApron(px, pz)) return { dx: 0, dz: 0, hit: false }
+        const dgX = Math.floor(px / DCELL)
+        const dgZ = Math.floor(pz / DCELL)
+        let onRoad = false
+        let bestOvershoot = Infinity
+        let bestCx = px
+        let bestCz = pz
+        let bestD = 0
+        let bestHW = 0
+        for (let ox = -1; ox <= 1 && !onRoad; ox++) {
+          for (let oz = -1; oz <= 1 && !onRoad; oz++) {
+            const list = drivableGrid.get(`${dgX + ox},${dgZ + oz}`)
+            if (!list) continue
+            for (let i = 0; i < list.length; i++) {
+              const s = list[i]
+              const effHW = Math.max(0.35, s.hw - tireMargin)
+              const ex = s.x2 - s.x1
+              const ez = s.z2 - s.z1
+              const l2 = ex * ex + ez * ez
+              const t = l2 > 1e-6 ? Math.max(0, Math.min(1, ((px - s.x1) * ex + (pz - s.z1) * ez) / l2)) : 0
+              const cx = s.x1 + t * ex
+              const cz = s.z1 + t * ez
+              const d = Math.hypot(px - cx, pz - cz)
+              if (d <= effHW) {
+                onRoad = true
+                break
+              }
+              const over = d - effHW
+              if (over < bestOvershoot) {
+                bestOvershoot = over
+                bestCx = cx
+                bestCz = cz
+                bestD = d
+                bestHW = effHW
+              }
             }
           }
         }
+        if (!onRoad && bestOvershoot < Infinity && bestD > 1e-5) {
+          const targetX = bestCx + ((px - bestCx) / bestD) * bestHW
+          const targetZ = bestCz + ((pz - bestCz) / bestD) * bestHW
+          return { dx: targetX - px, dz: targetZ - pz, hit: true }
+        }
+        return { dx: 0, dz: 0, hit: false }
       }
-      if (!onRoad && bestOvershoot < Infinity && bestD > 1e-5) {
-        rx = bestCx + ((rx - bestCx) / bestD) * bestHW
-        rz = bestCz + ((rz - bestCz) / bestD) * bestHW
-        hit = true
+
+      if (yaw !== undefined) {
+        const fwdX = -Math.sin(yaw)
+        const fwdZ = -Math.cos(yaw)
+        const axleOffset = Math.min(1.8, radius * 0.92)
+        // Check front axle, rear axle, and center; apply each outward curb correction cleanly
+        const pF = clampProbeToRoad(rx + fwdX * axleOffset, rz + fwdZ * axleOffset)
+        if (pF.hit) { rx += pF.dx; rz += pF.dz; hit = true }
+        const pR = clampProbeToRoad(rx - fwdX * axleOffset, rz - fwdZ * axleOffset)
+        if (pR.hit) { rx += pR.dx; rz += pR.dz; hit = true }
       }
+      const pC = clampProbeToRoad(rx, rz)
+      if (pC.hit) { rx += pC.dx; rz += pC.dz; hit = true }
     }
 
     // Constructed playable perimeter, audited against every developed zone
@@ -4780,6 +4655,7 @@ export function buildCity(
     lampGlowMat: foliage.lampGlowMat,
     aqueductGlowMat: acueducto.glowMat,
     aqueductLights: acueducto.lights,
+    streetStats: roads.stats,
     setSurfaceMode: (mode: SurfaceMode) => setWetness(mode === 'damp' ? 0.55 : 0),
     setWetness,
     updateLights: acueducto.updateLights,

@@ -14,6 +14,52 @@ export interface PbrAsphaltTextureSet {
   roughnessMap: THREE.Texture
 }
 
+export interface StreetPbrTextureSet extends PbrTextureSet {
+  /** World meters covered by 1 full UV repeat horizontally (U: across road / along curb). */
+  metersPerRepeatU: number
+  /** World meters covered by 1 full UV repeat vertically (V: along road / curb height). */
+  metersPerRepeatV: number
+}
+
+/**
+ * Physical world-space tiling scales (meters per UV repeat) for the street/sidewalk/curb PBR sets.
+ * Match U/V distances directly to these values so stones, slabs and curbs render at real scale.
+ */
+export const STREET_PBR_SCALES = {
+  /** Historic porphyry/terracotta setts (~15.6 cm each; transverse courses run along U). */
+  centroAdoquin: { metersPerRepeatU: 2.5, metersPerRepeatV: 2.5 },
+  /** Dark urban charcoal asphalt (fine aggregate + subtle wear). */
+  urbanAsphalt: { metersPerRepeatU: 3.2, metersPerRepeatV: 3.2 },
+  /** Historic warm sand-cantera sidewalk (~0.80 x 0.50 m running-bond slabs). */
+  centroSidewalk: { metersPerRepeatU: 2.4, metersPerRepeatV: 3.0 },
+  /** Warm-grey brushed concrete sidewalk (exact 0.70 x 0.70 m slabs). */
+  urbanSidewalk: { metersPerRepeatU: 2.1, metersPerRepeatV: 1.4 },
+  /** Pedestrian walkways (k === 'D'): arena-terracotta cantera ashlar. */
+  pedestrianCantera: { metersPerRepeatU: 3.0, metersPerRepeatV: 3.0 },
+  /** Vertical cantera curb face (4 blocks x 0.60 m; v=0 gutter base -> v=1 top sunlit lip). */
+  curbCantera: { metersPerRepeatU: 2.4, metersPerRepeatV: 0.2 },
+  /** Vertical concrete curb face (2 blocks x 1.20 m; v=0 gutter base -> v=1 top sunlit lip). */
+  curbConcrete: { metersPerRepeatU: 2.4, metersPerRepeatV: 0.2 }
+} as const
+
+export interface StreetMaterialLibrary {
+  /** Calles vehiculares del Centro Histórico: transverse courses along U (U = width, V = length). */
+  centroAdoquin: StreetPbrTextureSet
+  /** Avenidas y calles asfaltadas (shares `asphalt_nor.jpg`/`asphalt_rough.jpg` with `loadPbrMaterialLibrary`). */
+  urbanAsphalt: StreetPbrTextureSet
+  /** Banquetas históricas de cantera cálida en el Centro. */
+  centroSidewalk: StreetPbrTextureSet
+  /** Banquetas de concreto cálido fuera del Centro. */
+  urbanSidewalk: StreetPbrTextureSet
+  /** Andadores peatonales (`k === 'D'`), cantera clara arena-terracotta. */
+  pedestrianCantera: StreetPbrTextureSet
+  /** Guarnición vertical de cantera (Centro). `wrapS = Repeat`, `wrapT = ClampToEdge`, `v=0` base -> `v=1` lip. */
+  curbCantera: StreetPbrTextureSet
+  /** Guarnición vertical de concreto (fuera Centro). `wrapS = Repeat`, `wrapT = ClampToEdge`, `v=0` base -> `v=1` lip. */
+  curbConcrete: StreetPbrTextureSet
+  maxAnisotropy: number
+}
+
 export interface PbrMaterialLibrary {
   asphalt: PbrAsphaltTextureSet
   pavers: PbrTextureSet
@@ -27,9 +73,11 @@ export interface PbrMaterialLibrary {
 }
 
 const dualTextures = new Set<THREE.Texture>()
+const textureCache = new Map<string, Promise<THREE.Texture>>()
 let currentStyle: DualTextureStyle = 'hd'
 let maxAniso = 4
 let cachedLibPromise: Promise<PbrMaterialLibrary> | null = null
+let cachedStreetLibPromise: Promise<StreetMaterialLibrary> | null = null
 
 export function setDualTextureMaxAnisotropy(value: number): void {
   maxAniso = Math.max(1, Math.min(8, Math.floor(value || 1)))
@@ -108,8 +156,8 @@ export function cloneDualTexture(
 ): THREE.Texture {
   const c = tex.clone()
   c.repeat.set(repeatX, repeatY)
-  c.wrapS = THREE.RepeatWrapping
-  c.wrapT = THREE.RepeatWrapping
+  c.wrapS = tex.wrapS
+  c.wrapT = tex.wrapT
   c.colorSpace = tex.colorSpace
   c.flipY = tex.flipY
   c.generateMipmaps = tex.generateMipmaps
@@ -120,37 +168,67 @@ export function cloneDualTexture(
 function configureTexture(
   tex: THREE.Texture,
   isColor: boolean,
-  repeat: boolean
+  repeatS: boolean,
+  repeatT: boolean
 ): THREE.Texture {
   tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace
-  const wrap = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping
-  tex.wrapS = wrap
-  tex.wrapT = wrap
+  tex.wrapS = repeatS ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping
+  tex.wrapT = repeatT ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping
   tex.generateMipmaps = true
   return registerDualTexture(tex)
 }
 
-async function loadTexture(
+function loadTexture(
   loader: THREE.TextureLoader,
   url: string,
   isColor: boolean,
-  repeat: boolean
+  repeatS: boolean,
+  repeatT = repeatS
 ): Promise<THREE.Texture> {
-  const tex = await loader.loadAsync(url)
-  return configureTexture(tex, isColor, repeat)
+  const key = `${url}|${isColor ? 1 : 0}|${repeatS ? 1 : 0}|${repeatT ? 1 : 0}`
+  const existing = textureCache.get(key)
+  if (existing) return existing
+  const promise = loader
+    .loadAsync(url)
+    .then((tex) => configureTexture(tex, isColor, repeatS, repeatT))
+    .catch((err) => {
+      textureCache.delete(key)
+      throw err
+    })
+  textureCache.set(key, promise)
+  return promise
 }
 
 async function loadSet(
   loader: THREE.TextureLoader,
   base: string,
-  prefix: string
+  prefix: string,
+  ext: 'jpg' | 'webp' = 'jpg',
+  repeatS = true,
+  repeatT = true
 ): Promise<PbrTextureSet> {
   const [map, normalMap, roughnessMap] = await Promise.all([
-    loadTexture(loader, `${base}/${prefix}_diff.jpg`, true, true),
-    loadTexture(loader, `${base}/${prefix}_nor.jpg`, false, true),
-    loadTexture(loader, `${base}/${prefix}_rough.jpg`, false, true)
+    loadTexture(loader, `${base}/${prefix}_diff.${ext}`, true, repeatS, repeatT),
+    loadTexture(loader, `${base}/${prefix}_nor.${ext}`, false, repeatS, repeatT),
+    loadTexture(loader, `${base}/${prefix}_rough.${ext}`, false, repeatS, repeatT)
   ])
   return { map, normalMap, roughnessMap }
+}
+
+async function loadStreetSet(
+  loader: THREE.TextureLoader,
+  base: string,
+  prefix: string,
+  ext: 'jpg' | 'webp',
+  scale: { metersPerRepeatU: number; metersPerRepeatV: number },
+  repeatT = true
+): Promise<StreetPbrTextureSet> {
+  const set = await loadSet(loader, base, prefix, ext, true, repeatT)
+  return {
+    ...set,
+    metersPerRepeatU: scale.metersPerRepeatU,
+    metersPerRepeatV: scale.metersPerRepeatV
+  }
 }
 
 /**
@@ -194,4 +272,57 @@ export function loadPbrMaterialLibrary(opts?: {
   })()
 
   return cachedLibPromise
+}
+
+/**
+ * Loads and caches the street, sidewalk, pedestrian walkway and vertical curb PBR kit
+ * in `public/textures/pbr/`. Shares `asphalt_nor.jpg`/`asphalt_rough.jpg` with
+ * `loadPbrMaterialLibrary()` (no duplicate downloads or VRAM) and never loads the
+ * pruned Etapa 10 unused maps (`bark_*`, `leaf_laurel`, `leaf_willow`).
+ * All textures are registered for live `P` (HD <-> PS1) switching.
+ */
+export function loadStreetMaterialLibrary(opts?: {
+  baseUrl?: string
+  maxAnisotropy?: number
+}): Promise<StreetMaterialLibrary> {
+  if (opts?.maxAnisotropy !== undefined) {
+    setDualTextureMaxAnisotropy(opts.maxAnisotropy)
+  }
+  if (cachedStreetLibPromise) return cachedStreetLibPromise
+
+  const base = opts?.baseUrl ?? './textures/pbr'
+  const loader = new THREE.TextureLoader()
+
+  cachedStreetLibPromise = (async () => {
+    const [
+      centroAdoquin,
+      urbanAsphalt,
+      centroSidewalk,
+      urbanSidewalk,
+      pedestrianCantera,
+      curbCantera,
+      curbConcrete
+    ] = await Promise.all([
+      loadStreetSet(loader, base, 'centro_adoquin', 'webp', STREET_PBR_SCALES.centroAdoquin, true),
+      loadStreetSet(loader, base, 'asphalt', 'jpg', STREET_PBR_SCALES.urbanAsphalt, true),
+      loadStreetSet(loader, base, 'centro_sidewalk', 'webp', STREET_PBR_SCALES.centroSidewalk, true),
+      loadStreetSet(loader, base, 'urban_sidewalk', 'webp', STREET_PBR_SCALES.urbanSidewalk, true),
+      loadStreetSet(loader, base, 'pedestrian_cantera', 'webp', STREET_PBR_SCALES.pedestrianCantera, true),
+      loadStreetSet(loader, base, 'curb_cantera', 'webp', STREET_PBR_SCALES.curbCantera, false),
+      loadStreetSet(loader, base, 'curb_concrete', 'webp', STREET_PBR_SCALES.curbConcrete, false)
+    ])
+
+    return {
+      centroAdoquin,
+      urbanAsphalt,
+      centroSidewalk,
+      urbanSidewalk,
+      pedestrianCantera,
+      curbCantera,
+      curbConcrete,
+      maxAnisotropy: maxAniso
+    }
+  })()
+
+  return cachedStreetLibPromise
 }

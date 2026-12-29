@@ -29,9 +29,11 @@ import {
 } from './ps1Polish'
 import {
   loadPbrMaterialLibrary,
+  loadStreetMaterialLibrary,
   setDualTextureMaxAnisotropy,
   setDualTexturesStyle
 } from './pbrTextures'
+import { getRoadSurfaceYOffset } from './streetSurfaces'
 
 const SHOUT_PHRASES = [
   '¡ÁNIMO!',
@@ -91,7 +93,7 @@ async function init() {
   loaderFill.style.width = '30%'
   loaderStatus.textContent = 'Descargando trazo real de Querétaro...'
 
-  const [resp, denueResp, qrobusStopsResp, monumentosResp, demResp, heightsResp, roofsResp, canopyResp, urbanlabZeneaResp, urbanlabMiradorResp, urbanlabCentroResp, urbanlabPonienteResp, urbanlabSurResp, urbanlabAlamedaResp, urbanlabNororienteResp, urbanlabEzequielResp, universidadSliceResp, groundTex, pbrLib] = await Promise.all([
+  const [resp, denueResp, qrobusStopsResp, monumentosResp, demResp, heightsResp, roofsResp, canopyResp, urbanlabZeneaResp, urbanlabMiradorResp, urbanlabCentroResp, urbanlabPonienteResp, urbanlabSurResp, urbanlabAlamedaResp, urbanlabNororienteResp, urbanlabEzequielResp, universidadSliceResp, groundTex, pbrLib, streetPbrLib] = await Promise.all([
     fetch('./data/queretaro.json'),
     fetch('./data/denue_queretaro.json').catch(() => null),
     fetch('./data/qrobus_stops.json').catch(() => null),
@@ -110,7 +112,8 @@ async function init() {
     fetch('./data/urbanlab_ezequiel_poniente.json').catch(() => null),
     fetch('./data/universidad_slice.json').catch(() => null),
     new THREE.TextureLoader().loadAsync('./data/queretaro_aerial.jpg').catch(() => undefined),
-    loadPbrMaterialLibrary().catch(() => null)
+    loadPbrMaterialLibrary().catch(() => null),
+    loadStreetMaterialLibrary().catch(() => null)
   ])
   if (!resp.ok) {
     loaderStatus.textContent = 'Error cargando datos de Querétaro.'
@@ -151,7 +154,8 @@ async function init() {
     canopyTrees: canopyData?.trees,
     urbanlabZenea: urbanlabZeneaData ?? undefined,
     urbanlabPilots: urbanlabPilotsList,
-    universidadSlice: universidadSliceData ?? undefined
+    universidadSlice: universidadSliceData ?? undefined,
+    streetPbrLib: streetPbrLib ?? undefined
   }
 
   const terrain = createTerrainSampler(demData)
@@ -188,6 +192,7 @@ async function init() {
   renderer.toneMappingExposure = 1.08
   setDualTextureMaxAnisotropy(renderer.capabilities.getMaxAnisotropy())
   if (pbrLib) pbrLib.maxAnisotropy = renderer.capabilities.getMaxAnisotropy()
+  if (streetPbrLib) streetPbrLib.maxAnisotropy = renderer.capabilities.getMaxAnisotropy()
 
   // Low-res PS1 offscreen render target (no antialiasing, NearestFilter upscale)
   // while keeping the HTML/CSS HUD completely sharp on top.
@@ -900,7 +905,7 @@ async function init() {
   let cameraMode: CameraMode = 'chase'
   let vehicleBqOffset = 0
   let vehiclePitch = 0
-  let vehicleElev = terrain.sampleY(vehicle.x, vehicle.z)
+  let vehicleElev = terrain.sampleY(vehicle.x, vehicle.z) + getRoadSurfaceYOffset(vehicle.x, vehicle.z)
   const bqElevation = createBQElevationTracker()
   const computeSlopePitch = (x: number, z: number, yaw: number): number => {
     const fwdX = -Math.sin(yaw)
@@ -936,7 +941,7 @@ async function init() {
       orbitYaw = oy; orbitPitch = op; orbitDist = od
       bqElevation.reset()
       vehicleBqOffset = 0
-      vehicleElev = terrain.sampleY(x, z)
+      vehicleElev = terrain.sampleY(x, z) + getRoadSurfaceYOffset(x, z)
       vehiclePitch = computeSlopePitch(x, z, yaw)
       freeCamTarget.set(x, vehicleElev + 3.0, z)
       activeVehicle.root.position.set(x, vehicleElev, z)
@@ -973,7 +978,8 @@ async function init() {
       devicePixelRatio: window.devicePixelRatio || 1,
       hdResMode,
       postFxActive: lastFrameStats.postFxActive,
-      shadowUpdated: lastShadowUpdated
+      shadowUpdated: lastShadowUpdated,
+      streetStats: city.streetStats
     }),
     projectLocal: (p: number, q: number, y = 0.3) => {
       const w = bqUnloc(p, q)
@@ -1659,7 +1665,7 @@ async function init() {
     let rx = x
     let rz = z
     if (opts?.validateCollision) {
-      const safe = city.resolveCollision(rx, rz, activeVehicle.colliderRadius)
+      const safe = city.resolveCollision(rx, rz, activeVehicle.colliderRadius, yaw)
       rx = safe.x
       rz = safe.z
     }
@@ -1672,7 +1678,7 @@ async function init() {
     orbitYaw = yaw + 0.45
     bqElevation.reset()
     vehicleBqOffset = 0
-    vehicleElev = terrain.sampleY(vehicle.x, vehicle.z)
+    vehicleElev = terrain.sampleY(vehicle.x, vehicle.z) + getRoadSurfaceYOffset(vehicle.x, vehicle.z)
     vehiclePitch = computeSlopePitch(vehicle.x, vehicle.z, vehicle.yaw)
 
     const focusX = opts?.targetX ?? vehicle.x
@@ -2240,7 +2246,7 @@ hudBackdrop.addEventListener('click', () => {
   applyTimeOfDay('golden')
   applySurfaceMode(surfaceMode)
   applyHdResMode('auto')
-  vehicleElev = terrain.sampleY(vehicle.x, vehicle.z)
+  vehicleElev = terrain.sampleY(vehicle.x, vehicle.z) + getRoadSurfaceYOffset(vehicle.x, vehicle.z)
   vehiclePitch = computeSlopePitch(vehicle.x, vehicle.z, vehicle.yaw)
   activeVehicle.root.position.set(vehicle.x, vehicleElev, vehicle.z)
   activeVehicle.root.rotation.set(vehiclePitch, vehicle.yaw, 0)
@@ -2378,7 +2384,7 @@ hudBackdrop.addEventListener('click', () => {
       const stepDt = dt / subSteps
       const nextX = vehicle.x - Math.sin(vehicle.yaw) * vehicle.speed * stepDt
       const nextZ = vehicle.z - Math.cos(vehicle.yaw) * vehicle.speed * stepDt
-      const col = city.resolveCollision(nextX, nextZ, pRadius)
+      const col = city.resolveCollision(nextX, nextZ, pRadius, vehicle.yaw)
       const tCol = living.resolveTrafficCollision(col.x, col.z, pRadius)
       vehicle.x = tCol.x
       vehicle.z = tCol.z
@@ -2410,7 +2416,7 @@ hudBackdrop.addEventListener('click', () => {
     // Real DEM elevation + sunken BQ trench offset (ramps/portals under the Calzada bridge)
     const terrainY = terrain.sampleY(vehicle.x, vehicle.z)
     vehicleBqOffset = bqElevation.update(vehicle.x, vehicle.z)
-    vehicleElev = terrainY + vehicleBqOffset
+    vehicleElev = terrainY + (vehicleBqOffset === 0 ? getRoadSurfaceYOffset(vehicle.x, vehicle.z) : vehicleBqOffset)
     const targetPitch = vehicleBqOffset === 0 ? computeSlopePitch(vehicle.x, vehicle.z, vehicle.yaw) : 0
     vehiclePitch = THREE.MathUtils.lerp(vehiclePitch, targetPitch, Math.min(1, dt * 8))
 
