@@ -145,21 +145,12 @@ function distToPolyline(px: number, pz: number, pts: Vec2[]): number {
   return best
 }
 
-function clipPolylineOutsideRoads(
+function clipPolylineByFn(
   pts: Vec2[],
-  northRoad: Vec2[],
-  southRoad: Vec2[],
-  minClearDist: number,
-  minLen = 1.2,
-  skipPoly?: Vec2[]
+  isSafe: (x: number, z: number) => boolean,
+  minLen = 1.2
 ): Vec2[][] {
   if (pts.length < 2) return []
-  const isSafe = (x: number, z: number): boolean => {
-    if (distToPolyline(x, z, northRoad) < minClearDist) return false
-    if (distToPolyline(x, z, southRoad) < minClearDist) return false
-    if (skipPoly && pointInPoly2D(x, z, skipPoly)) return false
-    return true
-  }
   const bisect = (ax: number, az: number, bx: number, bz: number, safeA: boolean): Vec2 => {
     let lo = 0
     let hi = 1
@@ -204,7 +195,6 @@ function clipPolylineOutsideRoads(
   }
   if (cur) runs.push(cur)
 
-  // Keep segments >= minLen and simplify colinear dense samples lightly while keeping exact endpoints
   const out: Vec2[][] = []
   for (const run of runs) {
     if (run.length < 2) continue
@@ -224,6 +214,37 @@ function clipPolylineOutsideRoads(
     out.push(compact)
   }
   return out
+}
+
+function extendPolylineEnds(pts: Vec2[], extM: number): Vec2[] {
+  if (pts.length < 2) return pts
+  const [x0, z0] = pts[0]
+  const [x1, z1] = pts[1]
+  const l0 = Math.hypot(x1 - x0, z1 - z0) || 1
+  const [xa, za] = pts[pts.length - 2]
+  const [xb, zb] = pts[pts.length - 1]
+  const l1 = Math.hypot(xb - xa, zb - za) || 1
+  return [
+    [x0 - ((x1 - x0) / l0) * extM, z0 - ((z1 - z0) / l0) * extM],
+    ...pts,
+    [xb + ((xb - xa) / l1) * extM, zb + ((zb - za) / l1) * extM]
+  ]
+}
+
+function clipPolylineOutsideRoads(
+  pts: Vec2[],
+  northRoad: Vec2[],
+  southRoad: Vec2[],
+  minClearDist: number,
+  minLen = 1.2,
+  skipPoly?: Vec2[]
+): Vec2[][] {
+  return clipPolylineByFn(pts, (x, z) => {
+    if (distToPolyline(x, z, northRoad) < minClearDist) return false
+    if (distToPolyline(x, z, southRoad) < minClearDist) return false
+    if (skipPoly && pointInPoly2D(x, z, skipPoly)) return false
+    return true
+  }, minLen)
 }
 
 function closestDistOnPolylineToLine(pts: Vec2[], target: Vec2[]): number {
@@ -1526,6 +1547,104 @@ export function buildUniversidadSlice(
   group.add(riprapInst)
 
   // ---------------- 2. Linear Park Lawns & Concrete Paver Andadores (batched) ----------------
+  // Precompute extended cycleway/footway corridors across bridge gaps so parapets,
+  // raised bridge sidewalks, and bollards NEVER block continuous bike/pedestrian routes.
+  const extCycleways = data.cycleways.map((cy) => ({
+    side: cy.side,
+    hw: cy.width * 0.5,
+    pts: extendPolylineEnds(cy.pts, 12.0)
+  }))
+  const extFootways = data.footways.map((fw) => ({
+    hw: fw.width * 0.5,
+    pts: extendPolylineEnds(fw.pts, 6.0)
+  }))
+  const isNearAnyCycleway = (x: number, z: number, extra = 0.0): boolean => {
+    for (let i = 0; i < extCycleways.length; i++) {
+      if (distToPolyline(x, z, extCycleways[i].pts) < extCycleways[i].hw + extra) return true
+    }
+    return false
+  }
+  const isNearAnyPlanter = (x: number, z: number, extra = 0.0): boolean => {
+    for (let i = 0; i < data.planterCurbs.length; i++) {
+      const pl = data.planterCurbs[i]
+      if (distToPolyline(x, z, pl.pts) < pl.width * 0.5 + extra) return true
+    }
+    return false
+  }
+  const isNearAnyFootway = (x: number, z: number, extra = 0.0): boolean => {
+    for (let i = 0; i < extFootways.length; i++) {
+      if (distToPolyline(x, z, extFootways[i].pts) < extFootways[i].hw + extra) return true
+    }
+    return false
+  }
+
+  // Continuous riverbank lawn underlay (y = +0.048 m, below parkPolys +0.060 / footways +0.105 / roads +0.142)
+  // eliminates every pixelated Esri z16 gap between the river trench parapet and northRoad/southRoad!
+  {
+    const rCum = polylineCumLen(data.riverPts)
+    const rTotal = rCum[rCum.length - 1]
+    const step = 4.0
+    const nS = Math.max(2, Math.ceil(rTotal / step))
+    const halfRoadLim = cs.roadHalfW + 0.15
+    const bankInner = cs.trenchTopHalfW - 0.15
+    for (const sgn of [-1, 1] as const) {
+      const roadLine = sgn < 0 ? data.northRoad : data.southRoad
+      const pos: number[] = []
+      const uv: number[] = []
+      const samples: { ix: number; iz: number; ox: number; oz: number; v: number; ok: boolean }[] = []
+      for (let i = 0; i <= nS; i++) {
+        const d = (i / nS) * rTotal
+        const s = samplePolylineAt(data.riverPts, rCum, d)
+        const nx = -s.tz * sgn
+        const nz = s.tx * sgn
+        const ix = s.x + nx * bankInner
+        const iz = s.z + nz * bankInner
+        if (pointInPoly2D(ix, iz, GLORIETA_ISLAND_SKIP_POLY)) {
+          samples.push({ ix, iz, ox: ix, oz: iz, v: d / 7.0, ok: false })
+          continue
+        }
+        let reach = bankInner
+        for (let r = bankInner + 1.0; r <= 28.0; r += 1.0) {
+          const px = s.x + nx * r
+          const pz = s.z + nz * r
+          if (distToPolyline(px, pz, roadLine) <= halfRoadLim) break
+          if (distToPolyline(px, pz, data.northRoad) <= halfRoadLim || distToPolyline(px, pz, data.southRoad) <= halfRoadLim) break
+          if (pointInPoly2D(px, pz, GLORIETA_ISLAND_SKIP_POLY)) break
+          reach = r
+        }
+        const ox = s.x + nx * reach
+        const oz = s.z + nz * reach
+        samples.push({ ix, iz, ox, oz, v: d / 7.0, ok: reach > bankInner + 0.5 })
+      }
+      for (let i = 0; i < samples.length - 1; i++) {
+        const a = samples[i]
+        const b = samples[i + 1]
+        if (!a.ok || !b.ok) continue
+        const ay0 = sampleY(a.ix, a.iz) + 0.048
+        const ay1 = sampleY(a.ox, a.oz) + 0.048
+        const by0 = sampleY(b.ix, b.iz) + 0.048
+        const by1 = sampleY(b.ox, b.oz) + 0.048
+        const wa = Math.hypot(a.ox - a.ix, a.oz - a.iz) / 7.0
+        const wb = Math.hypot(b.ox - b.ix, b.oz - b.iz) / 7.0
+        if (sgn > 0) {
+          pos.push(a.ix, ay0, a.iz, a.ox, ay1, a.oz, b.ox, by1, b.oz, a.ix, ay0, a.iz, b.ox, by1, b.oz, b.ix, by0, b.iz)
+          uv.push(0, a.v, wa, a.v, wb, b.v, 0, a.v, wb, b.v, 0, b.v)
+        } else {
+          pos.push(a.ox, ay1, a.oz, a.ix, ay0, a.iz, b.ix, by0, b.iz, a.ox, ay1, a.oz, b.ix, by0, b.iz, b.ox, by1, b.oz)
+          uv.push(wa, a.v, 0, a.v, 0, b.v, wa, a.v, 0, b.v, wa, b.v)
+        }
+      }
+      if (pos.length > 0) {
+        const bankGeo = new THREE.BufferGeometry()
+        bankGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+        bankGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+        bankGeo.computeVertexNormals()
+        addStaticGeo(0, 'lawn', parkLawnMat, bankGeo)
+        bankGeo.dispose()
+      }
+    }
+  }
+
   for (const pk of data.parkPolys) {
     const lawn = buildParkPolygonMesh(pk.pts, 0.06, sampleY, parkLawnMat, 7.0)
     if (lawn) {
@@ -1643,35 +1762,54 @@ export function buildUniversidadSlice(
   const railPosts: THREE.Matrix4[] = []
   const balusters: THREE.Matrix4[] = []
 
+  // Riverbank parapets: clip strictly out of ALL vehicular/pedestrian bridge decks so nothing juts onto crossings
+  const isClearOfAllBridges = (x: number, z: number): boolean => {
+    for (let i = 0; i < data.bridges.length; i++) {
+      const br = data.bridges[i]
+      if (distToPolyline(x, z, br.pts) < br.width * 0.5 + 0.15) return false
+    }
+    return true
+  }
+
   for (const pr of data.parapets) {
     if (pr.pts.length < 2) continue
     // Skip river parapets buried inside the solid Glorieta oval plaza
     const pMid = pr.pts[Math.floor(pr.pts.length / 2)]
     if (pointInPoly2D(pMid[0], pMid[1], GLORIETA_ISLAND_SKIP_POLY)) continue
+    const safeParRuns = clipPolylineByFn(
+      pr.pts,
+      (x, z) =>
+        !pointInPoly2D(x, z, GLORIETA_ISLAND_SKIP_POLY) &&
+        isClearOfAllBridges(x, z) &&
+        !isNearAnyCycleway(x, z, 0.25),
+      1.0
+    )
     const cx = pMid[0]
-    const wG = buildPolylineBoxGeometry(pr.pts, 0.21, -0.35, 0.62, sampleY, 3.4, 1.8)
-    const cG = buildPolylineBoxGeometry(pr.pts, 0.25, 0.62, 0.76, sampleY, 4.0, 1.0)
-    const tG = buildPolylineBoxGeometry(pr.pts, 0.025, 1.38, 1.43, sampleY, 4.0, 1.0)
-    const bG = buildPolylineBoxGeometry(pr.pts, 0.022, 0.86, 0.90, sampleY, 4.0, 1.0)
-    addStaticGeo(cx, 'stoneWall', stoneWallMat, wG)
-    addStaticGeo(cx, 'ochre', ochreCapMat, cG)
-    addStaticGeo(cx, 'iron', ironMat, tG, { receiveShadow: false, noPs1Snap: false })
-    addStaticGeo(cx, 'iron', ironMat, bG, { receiveShadow: false, noPs1Snap: false })
-    wG.dispose(); cG.dispose(); tG.dispose(); bG.dispose()
+    for (const seg of safeParRuns) {
+      const wG = buildPolylineBoxGeometry(seg, 0.21, -0.35, 0.62, sampleY, 3.4, 1.8)
+      const cG = buildPolylineBoxGeometry(seg, 0.25, 0.62, 0.76, sampleY, 4.0, 1.0)
+      const tG = buildPolylineBoxGeometry(seg, 0.025, 1.38, 1.43, sampleY, 4.0, 1.0)
+      const bG = buildPolylineBoxGeometry(seg, 0.022, 0.86, 0.90, sampleY, 4.0, 1.0)
+      addStaticGeo(cx, 'stoneWall', stoneWallMat, wG)
+      addStaticGeo(cx, 'ochre', ochreCapMat, cG)
+      addStaticGeo(cx, 'iron', ironMat, tG, { receiveShadow: false, noPs1Snap: false })
+      addStaticGeo(cx, 'iron', ironMat, bG, { receiveShadow: false, noPs1Snap: false })
+      wG.dispose(); cG.dispose(); tG.dispose(); bG.dispose()
 
-    const pcum = polylineCumLen(pr.pts)
-    const plen = pcum[pcum.length - 1]
-    for (let d = 0.4; d <= plen - 0.2; d += 3.2) {
-      const s = samplePolylineAt(pr.pts, pcum, d)
-      dummy.position.set(s.x, sampleY(s.x, s.z) + 0.76, s.z)
-      dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix()
-      railPosts.push(dummy.matrix.clone())
-    }
-    for (let d = 0.5; d < plen - 0.3; d += 0.62) {
-      const s = samplePolylineAt(pr.pts, pcum, d)
-      dummy.position.set(s.x, sampleY(s.x, s.z) + 0.76, s.z)
-      dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix()
-      balusters.push(dummy.matrix.clone())
+      const pcum = polylineCumLen(seg)
+      const plen = pcum[pcum.length - 1]
+      for (let d = 0.4; d <= plen - 0.2; d += 3.2) {
+        const s = samplePolylineAt(seg, pcum, d)
+        dummy.position.set(s.x, sampleY(s.x, s.z) + 0.76, s.z)
+        dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix()
+        railPosts.push(dummy.matrix.clone())
+      }
+      for (let d = 0.5; d < plen - 0.3; d += 0.62) {
+        const s = samplePolylineAt(seg, pcum, d)
+        dummy.position.set(s.x, sampleY(s.x, s.z) + 0.76, s.z)
+        dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix()
+        balusters.push(dummy.matrix.clone())
+      }
     }
   }
 
@@ -1821,19 +1959,42 @@ export function buildUniversidadSlice(
     addStaticGeo(brMidX, isVeh ? 'bridgeRoad' : 'paver', isVeh ? bridgeRoadMat : paverMat, deckGeo)
     deckGeo.dispose()
 
-    // Programmatic clipping: 0 vertices of parapet, coping, handrail, post, or arch intrude into northRoad / southRoad!
-    // Clear 0.42 m beyond roadHalfW so even the outermost 0.21 m coping corner stays >= roadHalfW + 0.21 m (> +0.15 m)!
+    // Programmatic clipping: bridge parapets, coping, handrails, posts AND raised bridge sidewalks
+    // appear ONLY over the actual river trench span (distToRiver <= trenchTopHalfW + 0.95), and
+    // NEVER cut across northRoad, southRoad, green cycleways, yellow planters, or park footways!
     const parapetClearDist = rHalf + 0.42
     const sidewalkClearDist = rHalf + 0.12
+    const trenchSpanParapet = cs.trenchTopHalfW + 0.95
+    const trenchSpanSidewalk = cs.trenchTopHalfW + 1.35
     const isOvalRingBridge = br.id === 'corregidora_w' || br.id === 'corregidora_e'
     const riverCrossD = closestDistOnPolylineToLine(brPts, data.riverPts)
     const riverMid = samplePolylineAt(brPts, bcum, riverCrossD)
+
+    const isSafeBridgeRail = (x: number, z: number): boolean => {
+      if (isOvalRingBridge && pointInPoly2D(x, z, GLORIETA_ISLAND_SKIP_POLY)) return false
+      if (distToPolyline(x, z, data.northRoad) < parapetClearDist) return false
+      if (distToPolyline(x, z, data.southRoad) < parapetClearDist) return false
+      if (isNearAnyCycleway(x, z, 0.45)) return false
+      if (isNearAnyPlanter(x, z, 0.30)) return false
+      if (isNearAnyFootway(x, z, 0.35)) return false
+      return distToPolyline(x, z, data.riverPts) <= trenchSpanParapet
+    }
+
+    const isSafeBridgeSidewalk = (x: number, z: number): boolean => {
+      if (isOvalRingBridge && pointInPoly2D(x, z, GLORIETA_ISLAND_SKIP_POLY)) return false
+      if (distToPolyline(x, z, data.northRoad) < sidewalkClearDist) return false
+      if (distToPolyline(x, z, data.southRoad) < sidewalkClearDist) return false
+      if (isNearAnyCycleway(x, z, 0.25)) return false
+      if (isNearAnyPlanter(x, z, 0.15)) return false
+      if (isNearAnyFootway(x, z, 0.15)) return false
+      return distToPolyline(x, z, data.riverPts) <= trenchSpanSidewalk
+    }
 
     const norms = polylineNormals(brPts)
     for (const sgn of [-1, 1]) {
       if (sw > 0.1) {
         const swPts: Vec2[] = brPts.map(([x, z], i) => [x + norms[i][0] * sgn * (hw + sw * 0.5), z + norms[i][1] * sgn * (hw + sw * 0.5)])
-        const safeSwRuns = clipPolylineOutsideRoads(swPts, data.northRoad, data.southRoad, sidewalkClearDist, 1.0)
+        const safeSwRuns = clipPolylineByFn(swPts, isSafeBridgeSidewalk, 0.8)
         for (const seg of safeSwRuns) {
           const swG = buildPolylineBoxGeometry(seg, sw * 0.5, -0.55, deckY + 0.14, sampleY, 3.6, 1.8)
           addStaticGeo(brMidX, 'paver', paverMat, swG)
@@ -1843,8 +2004,7 @@ export function buildUniversidadSlice(
 
       const sideOff = hw + Math.max(0, sw - 0.16)
       const sidePts: Vec2[] = brPts.map(([x, z], i) => [x + norms[i][0] * sgn * sideOff, z + norms[i][1] * sgn * sideOff])
-      const skipPoly = isOvalRingBridge ? GLORIETA_ISLAND_SKIP_POLY : undefined
-      const safeRailRuns = clipPolylineOutsideRoads(sidePts, data.northRoad, data.southRoad, parapetClearDist, 1.2, skipPoly)
+      const safeRailRuns = clipPolylineByFn(sidePts, isSafeBridgeRail, 0.9)
       for (const seg of safeRailRuns) {
         const bpG = buildPolylineBoxGeometry(seg, 0.17, -0.45, deckY + 0.50, sampleY, 3.5, 1.6)
         const bcG = buildPolylineBoxGeometry(seg, 0.21, deckY + 0.50, deckY + 0.62, sampleY, 3.8, 1.0)
@@ -1864,7 +2024,7 @@ export function buildUniversidadSlice(
         }
       }
 
-      // Place side masonry arch centered on the ACTUAL river crossing (skip if any corner hits a road or glorieta oval!)
+      // Place side masonry arch centered on the ACTUAL river crossing (skip if any corner hits a road, cycleway, or glorieta oval)
       const archCx = riverMid.x + (-riverMid.tz * sgn) * sideOff
       const archCz = riverMid.z + (riverMid.tx * sgn) * sideOff
       const archTx = riverMid.tx
@@ -1879,6 +2039,7 @@ export function buildUniversidadSlice(
             const pz = archCz + archTz * u + archNz * v
             if (distToPolyline(px, pz, data.northRoad) < rHalf + 0.15) return false
             if (distToPolyline(px, pz, data.southRoad) < rHalf + 0.15) return false
+            if (isNearAnyCycleway(px, pz, 0.20)) return false
           }
         }
         return true
@@ -1892,20 +2053,64 @@ export function buildUniversidadSlice(
       }
     }
 
-    // Place crosswalks strictly outside northRoad / southRoad carriageways (never inside asphalt!)
+    // Place crosswalks squarely across bridge lanes using exact orthonormal basis (no Euler tilt!)
+    // anchored directly on the north and south cycleway/footway crossing lines outside northRoad/southRoad!
     if (isVeh && blen > 10.0) {
-      const safeDeckRuns = clipPolylineOutsideRoads(brPts, data.northRoad, data.southRoad, rHalf + 1.9, 4.0)
-      for (const srun of safeDeckRuns) {
-        const scCum = polylineCumLen(srun)
-        const scLen = scCum[scCum.length - 1]
-        const endTargets = scLen > 12.0 ? [1.8, scLen - 1.8] : [scLen * 0.5]
-        for (const endD of endTargets) {
-          const s = samplePolylineAt(srun, scCum, endD)
-          tmpEuler.set(-Math.PI / 2, 0, -Math.atan2(s.tx, s.tz), 'XYZ')
-          tmpQuat.setFromEuler(tmpEuler)
-          tmpPos.set(s.x, sampleY(s.x, s.z) + deckY + 0.018, s.z)
-          const sc = new THREE.Vector3(br.width - 0.5, 1, 1)
-          tmpM.compose(tmpPos, tmpQuat, sc)
+      const cwXVec = new THREE.Vector3()
+      const cwYVec = new THREE.Vector3()
+      const cwZVec = new THREE.Vector3(0, 1, 0)
+      const cwScale = new THREE.Vector3(br.width - 0.5, 1, 1)
+      const placedDs: number[] = []
+      const nSample = Math.max(24, Math.ceil(blen / 0.5))
+
+      for (const side of ['north', 'south'] as const) {
+        let bestD = -1
+        let bestDist = Infinity
+        for (let k = 0; k <= nSample; k++) {
+          const d = (k / nSample) * blen
+          const sp = samplePolylineAt(brPts, bcum, d)
+          if (distToPolyline(sp.x, sp.z, data.northRoad) < rHalf + 1.45) continue
+          if (distToPolyline(sp.x, sp.z, data.southRoad) < rHalf + 1.45) continue
+          if (distToPolyline(sp.x, sp.z, data.riverPts) < cs.trenchTopHalfW + 0.9) continue
+          for (const cy of extCycleways) {
+            if (cy.side !== side) continue
+            const cd = distToPolyline(sp.x, sp.z, cy.pts)
+            if (cd < bestDist) {
+              bestDist = cd
+              bestD = d
+            }
+          }
+        }
+        if (bestD >= 0 && bestDist < 2.8 && placedDs.every((pd) => Math.abs(pd - bestD) > 4.0)) {
+          placedDs.push(bestD)
+        }
+      }
+
+      // Fallback to safe bridge ends if no cycleway crossing was found on a side
+      if (placedDs.length === 0) {
+        const safeDeckRuns = clipPolylineOutsideRoads(brPts, data.northRoad, data.southRoad, rHalf + 1.9, 4.0)
+        for (const srun of safeDeckRuns) {
+          const scCum = polylineCumLen(srun)
+          const scLen = scCum[scCum.length - 1]
+          const endTargets = scLen > 12.0 ? [1.8, scLen - 1.8] : [scLen * 0.5]
+          for (const endD of endTargets) {
+            const s = samplePolylineAt(srun, scCum, endD)
+            cwXVec.set(-s.tz, 0, s.tx)
+            cwYVec.set(s.tx, 0, s.tz)
+            tmpM.makeBasis(cwXVec, cwYVec, cwZVec)
+            tmpM.scale(cwScale)
+            tmpM.setPosition(s.x, sampleY(s.x, s.z) + deckY + 0.022, s.z)
+            addStaticGeo(brMidX, 'crosswalk', crosswalkMat, cwPlaneGeo, { matrix: tmpM })
+          }
+        }
+      } else {
+        for (const cd of placedDs) {
+          const s = samplePolylineAt(brPts, bcum, cd)
+          cwXVec.set(-s.tz, 0, s.tx)
+          cwYVec.set(s.tx, 0, s.tz)
+          tmpM.makeBasis(cwXVec, cwYVec, cwZVec)
+          tmpM.scale(cwScale)
+          tmpM.setPosition(s.x, sampleY(s.x, s.z) + deckY + 0.022, s.z)
           addStaticGeo(brMidX, 'crosswalk', crosswalkMat, cwPlaneGeo, { matrix: tmpM })
         }
       }
@@ -2174,7 +2379,17 @@ export function buildUniversidadSlice(
     }
 
     if (bollardG) {
-      const bollMats = data.bollards.map((bl) => {
+      const safeBollards = data.bollards.filter((bl) => {
+        if (isNearAnyCycleway(bl.x, bl.z, 0.55)) return false
+        if (isNearAnyFootway(bl.x, bl.z, 0.35)) return false
+        if (distToPolyline(bl.x, bl.z, data.northRoad) < rHalf + 0.35) return false
+        if (distToPolyline(bl.x, bl.z, data.southRoad) < rHalf + 0.35) return false
+        for (const br of data.bridges) {
+          if (br.kind === 'vehicular' && distToPolyline(bl.x, bl.z, br.pts) < br.width * 0.5 + 0.25) return false
+        }
+        return true
+      })
+      const bollMats = safeBollards.map((bl) => {
         dummy.position.set(bl.x, sampleY(bl.x, bl.z) + 0.08, bl.z)
         dummy.rotation.set(0, 0, 0)
         dummy.scale.setScalar(1.0)
