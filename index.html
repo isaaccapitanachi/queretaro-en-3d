@@ -31,14 +31,78 @@
       <!-- Floating comic shout layer -->
       <div id="shout-layer" aria-hidden="true"></div>
 
-      <!-- Loading screen -->
+      <!-- Loading screen (Toronto Explorer style · QROSCAPE) -->
       <div id="loader">
-        <div class="loader-card">
-          <div class="loader-badge">México 3D · Querétaro</div>
-          <h1>Querétaro en 3D</h1>
-          <p class="loader-sub">Subiendo a la camioneta amarilla de <strong>El Ánimo</strong>...</p>
-          <div class="loader-bar"><div id="loader-fill"></div></div>
-          <span id="loader-status">Cargando trazo real de OpenStreetMap</span>
+        <img class="loader-bg" src="./images/qroscape-loader-bg.webp" alt="" aria-hidden="true" />
+        <div class="loader-hero">
+          <svg class="loader-emblem" viewBox="0 0 44 26" width="40" height="24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M2 4h40M5 23V13a7.5 7.5 0 0 1 15 0v10M24 23V13a7.5 7.5 0 0 1 15 0v10" />
+          </svg>
+          <h1 class="loader-title">QROSCAPE</h1>
+          <p class="loader-subtitle">Querétaro en 3D</p>
+        </div>
+
+        <!-- Animated standard white-and-blue QroBus gliding along the horizon road -->
+        <div class="loader-bus-track" aria-hidden="true">
+          <svg class="loader-qrobus" viewBox="0 0 210 49" width="168" height="39" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <!-- Soft headlight cone pointing right -->
+            <polygon points="166,34 210,27 210,46 166,40" fill="url(#qb-beam)" />
+            <!-- Rear taillight glow -->
+            <ellipse cx="4" cy="36" rx="4" ry="3" fill="#ff3b3f" opacity="0.7" />
+            <!-- Rooftop AC unit -->
+            <rect x="44" y="6" width="46" height="5" rx="2" fill="#213158" />
+            <rect x="48" y="8" width="14" height="2" rx="1" fill="#3a4f80" />
+            <rect x="108" y="8" width="22" height="3" rx="1.5" fill="#213158" />
+            <!-- Main white bus body -->
+            <path d="M10 11h140c6 0 11 4 13 10l4 13c1 4-1 8-6 8H10c-3 0-5-2-5-5V16c0-3 2-5 5-5Z" fill="#f3f6fb" />
+            <!-- Lower royal-blue QroBus skirt -->
+            <path d="M5 35h162v3c0 2.5-2 4-5 4H10c-3 0-5-1.5-5-4v-3Z" fill="#174ea6" />
+            <!-- Diagonal QroBus blue & cyan livery stripes -->
+            <polygon points="58,42 74,29 88,29 72,42" fill="#28a8e0" />
+            <polygon points="75,42 91,29 102,29 86,42" fill="#174ea6" />
+            <polygon points="148,42 159,29 166,29 167,38 161,42" fill="#28a8e0" />
+            <!-- Dark window frame band -->
+            <path d="M9 15h140c4 0 7.5 2.5 9 6l2 7H9c-1.5 0-2-1-2-2v-9c0-1 1-2 2-2Z" fill="#18223e" />
+            <!-- Warm glowing passenger windows -->
+            <rect x="11" y="17" width="22" height="9" rx="1.2" fill="#ffe4a3" />
+            <rect x="37" y="17" width="24" height="9" rx="1.2" fill="#ffe4a3" />
+            <rect x="65" y="17" width="24" height="9" rx="1.2" fill="#ffdf94" />
+            <rect x="93" y="17" width="22" height="9" rx="1.2" fill="#ffe4a3" />
+            <rect x="119" y="17" width="20" height="9" rx="1.2" fill="#ffe4a3" />
+            <!-- Front windshield + subtle amber route LED -->
+            <path d="M143 17h5.5c2.7 0 5.1 1.6 6.2 4l2.2 5h-13.9v-9Z" fill="#ffe9b8" />
+            <rect x="145" y="15.4" width="6.5" height="1.8" rx="0.6" fill="#ffad33" />
+            <!-- Door seam -->
+            <line x1="129" y1="16" x2="129" y2="41" stroke="#c8d2e3" stroke-width="1" />
+            <!-- Headlight & taillight -->
+            <rect x="163" y="34" width="4" height="3.2" rx="1" fill="#fff8d6" />
+            <rect x="4" y="33.5" width="3" height="5" rx="0.8" fill="#e53935" />
+            <!-- Side trim divider -->
+            <line x1="5" y1="30.5" x2="164" y2="30.5" stroke="#dce3ee" stroke-width="0.9" />
+            <!-- Wheels -->
+            <circle cx="38" cy="42" r="7" fill="#0d1326" />
+            <circle cx="38" cy="42" r="3.4" fill="#9fb0c9" />
+            <circle cx="38" cy="42" r="1.4" fill="#213158" />
+            <circle cx="136" cy="42" r="7" fill="#0d1326" />
+            <circle cx="136" cy="42" r="3.4" fill="#9fb0c9" />
+            <circle cx="136" cy="42" r="1.4" fill="#213158" />
+            <defs>
+              <linearGradient id="qb-beam" x1="166" y1="37" x2="210" y2="37" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#ffe9a6" stop-opacity="0.48" />
+                <stop offset="100%" stop-color="#ffe9a6" stop-opacity="0" />
+              </linearGradient>
+            </defs>
+          </svg>
+        </div>
+
+        <!-- Bottom loading footer (status left · hint center · percentage right · thin progress edge) -->
+        <div class="loader-footer">
+          <span id="loader-status">Cargando el juego</span>
+          <span id="loader-hint">Descargando trazo real de Querétaro…</span>
+          <span id="loader-pct">12%</span>
+        </div>
+        <div class="loader-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="12">
+          <div id="loader-fill"></div>
         </div>
       </div>
 

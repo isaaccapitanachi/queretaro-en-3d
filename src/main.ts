@@ -60,6 +60,17 @@ async function init() {
   const loaderEl = document.getElementById('loader')!
   const loaderFill = document.getElementById('loader-fill')!
   const loaderStatus = document.getElementById('loader-status')!
+  const loaderHint = document.getElementById('loader-hint')
+  const loaderPct = document.getElementById('loader-pct')
+  const loaderBar = document.querySelector<HTMLElement>('.loader-bar')
+  const setLoaderProgress = (pct: number, status: string, hint?: string) => {
+    const clamped = Math.max(0, Math.min(100, Math.round(pct)))
+    loaderFill.style.width = `${clamped}%`
+    if (loaderPct) loaderPct.textContent = `${clamped}%`
+    if (loaderBar) loaderBar.setAttribute('aria-valuenow', String(clamped))
+    loaderStatus.textContent = status
+    if (loaderHint && hint !== undefined) loaderHint.textContent = hint
+  }
   const canvas = document.getElementById('scene') as HTMLCanvasElement
   const shoutLayer = document.getElementById('shout-layer')!
   const locationLabel = document.getElementById('location-label')!
@@ -95,8 +106,7 @@ async function init() {
   const zoomInBtn = document.getElementById('btn-zoom-in') as HTMLButtonElement
   const zoomOutBtn = document.getElementById('btn-zoom-out') as HTMLButtonElement
 
-  loaderFill.style.width = '30%'
-  loaderStatus.textContent = 'Descargando trazo real de Querétaro...'
+  setLoaderProgress(30, 'Cargando el juego', 'Descargando trazo real de Querétaro…')
 
   const [resp, denueResp, qrobusStopsResp, monumentosResp, demResp, heightsResp, roofsResp, canopyResp, urbanlabZeneaResp, urbanlabMiradorResp, urbanlabCentroResp, urbanlabPonienteResp, urbanlabSurResp, urbanlabAlamedaResp, urbanlabNororienteResp, urbanlabEzequielResp, urbanlabFillResp, universidadSliceResp, bqCalesaResp, groundTex, pbrLib, streetPbrLib] = await Promise.all([
     fetch('./data/queretaro.json'),
@@ -173,8 +183,7 @@ async function init() {
   const terrain = createTerrainSampler(demData)
   terrain.applyToCityData(cityData, heightsData)
 
-  loaderFill.style.width = '68%'
-  loaderStatus.textContent = 'Levantando 6,712 edificios y 74 arcos de cantera rosa...'
+  setLoaderProgress(68, 'Construyendo la ciudad', 'Levantando 6,712 edificios y 74 arcos de cantera rosa…')
 
   // --- THREE.JS RENDERER & SCENE ---
   type RenderStyle = 'ps1' | 'hd'
@@ -2308,20 +2317,20 @@ hudBackdrop.addEventListener('click', () => {
   snapCameraToVehicle()
 
   if (universidadWorld) {
-    loaderStatus.textContent = 'Cargando río, ciclovía y árboles de Av. Universidad...'
+    setLoaderProgress(88, 'Cargando Av. Universidad', 'Preparando río, ciclovía y árboles…')
     await universidadWorld.ready.catch(() => {})
     applyPs1VertexSnap(universidadWorld.group)
     universidadWorld.update(0, timeOfDay, vehicle.x, vehicle.z)
   }
   if (bqCalesaWorld) {
+    setLoaderProgress(94, 'Cargando Viaducto BQ y Calesa', 'Preparando paso elevado y plaza del río…')
     await bqCalesaWorld.ready.catch(() => {})
     applyPs1VertexSnap(bqCalesaWorld.group)
     bqCalesaWorld.update(0, timeOfDay)
   }
 
   // Hide loader smoothly
-  loaderFill.style.width = '100%'
-  loaderStatus.textContent = '¡Listo! Usa WASD o flechas para recorrer Querétaro · Espacio para ¡ÁNIMO!'
+  setLoaderProgress(100, '¡Listo!', 'WASD o flechas para manejar · Espacio para ¡ÁNIMO!')
   window.setTimeout(() => {
     loaderEl.classList.add('hidden')
     // Friendly welcoming "¡ÁNIMO!" bubble right after load
