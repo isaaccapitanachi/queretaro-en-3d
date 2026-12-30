@@ -63,6 +63,69 @@ async function init() {
   const loaderHint = document.getElementById('loader-hint')
   const loaderPct = document.getElementById('loader-pct')
   const loaderBar = document.querySelector<HTMLElement>('.loader-bar')
+  const playBtn = document.getElementById('btn-play') as HTMLButtonElement | null
+  const creditsBtn = document.getElementById('btn-credits') as HTMLButtonElement | null
+  const creditsModal = document.getElementById('credits-modal') as HTMLElement | null
+  const creditsCloseBtn = document.getElementById('btn-credits-close') as HTMLButtonElement | null
+
+  let gameReady = false
+  let userClickedPlay = false
+  let enteredGame = false
+  let unlockAudioFn: (() => void) | null = null
+
+  const enterGame = () => {
+    if (enteredGame) return
+    enteredGame = true
+    loaderEl.classList.add('hidden')
+    window.setTimeout(() => {
+      const bubble = document.createElement('div')
+      bubble.className = 'shout-bubble'
+      bubble.textContent = '¡ÁNIMO, QUERÉTARO!'
+      bubble.style.left = `${window.innerWidth * 0.5}px`
+      bubble.style.top = `${window.innerHeight * 0.44}px`
+      shoutLayer.appendChild(bubble)
+      window.setTimeout(() => bubble.remove(), 1700)
+    }, 350)
+  }
+
+  const handlePlayClick = () => {
+    if (userClickedPlay || enteredGame) return
+    userClickedPlay = true
+    unlockAudioFn?.()
+    if (creditsModal) creditsModal.hidden = true
+    if (gameReady) {
+      enterGame()
+    } else {
+      // Smoothly crossfade from Start screen to Loading screen while remaining assets finish
+      loaderEl.classList.remove('mode-start')
+      loaderEl.classList.add('mode-loading')
+    }
+  }
+  playBtn?.addEventListener('click', handlePlayClick)
+  creditsBtn?.addEventListener('click', () => {
+    if (creditsModal) creditsModal.hidden = false
+  })
+  creditsCloseBtn?.addEventListener('click', () => {
+    if (creditsModal) creditsModal.hidden = true
+  })
+  creditsModal?.addEventListener('click', (e) => {
+    if (e.target === creditsModal) creditsModal.hidden = true
+  })
+
+  // Allow Enter/Space on start screen to trigger Jugar without leaking into gameplay
+  const startKeyHandler = (e: KeyboardEvent) => {
+    if (enteredGame) return
+    if (e.code === 'Escape' && creditsModal && !creditsModal.hidden) {
+      creditsModal.hidden = true
+      return
+    }
+    if (!userClickedPlay && (!creditsModal || creditsModal.hidden) && (e.code === 'Enter' || e.code === 'Space')) {
+      e.preventDefault()
+      handlePlayClick()
+    }
+  }
+  window.addEventListener('keydown', startKeyHandler)
+
   const setLoaderProgress = (pct: number, status: string, hint?: string) => {
     const clamped = Math.max(0, Math.min(100, Math.round(pct)))
     loaderFill.style.width = `${clamped}%`
@@ -731,6 +794,8 @@ async function init() {
       : []
   )
   const audio = new AnimoAudio()
+  unlockAudioFn = () => audio.unlock()
+  if (userClickedPlay) audio.unlock()
 
   // --- VERIFIED STREET TELEPORT SPOTS ---
   // Forward direction (dx, dz) maps to yaw = Math.atan2(-dx, -dz)
@@ -2088,6 +2153,7 @@ hudBackdrop.addEventListener('click', () => {
     ) {
       return
     }
+    if (!enteredGame) return
     const code = e.code
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) {
       e.preventDefault()
@@ -2329,21 +2395,14 @@ hudBackdrop.addEventListener('click', () => {
     bqCalesaWorld.update(0, timeOfDay)
   }
 
-  // Hide loader smoothly
+  // Mark preload ready; enter immediately only if user already clicked Jugar
   setLoaderProgress(100, '¡Listo!', 'WASD o flechas para manejar · Espacio para ¡ÁNIMO!')
-  window.setTimeout(() => {
-    loaderEl.classList.add('hidden')
-    // Friendly welcoming "¡ÁNIMO!" bubble right after load
+  gameReady = true
+  if (userClickedPlay) {
     window.setTimeout(() => {
-      const bubble = document.createElement('div')
-      bubble.className = 'shout-bubble'
-      bubble.textContent = '¡ÁNIMO, QUERÉTARO!'
-      bubble.style.left = `${window.innerWidth * 0.5}px`
-      bubble.style.top = `${window.innerHeight * 0.44}px`
-      shoutLayer.appendChild(bubble)
-      window.setTimeout(() => bubble.remove(), 1700)
-    }, 350)
-  }, 260)
+      enterGame()
+    }, 220)
+  }
 
   // --- MAIN ANIMATION LOOP ---
   let prevTime = performance.now()

@@ -28,9 +28,58 @@
       <!-- Floating comic shout layer -->
       <div id="shout-layer" aria-hidden="true"></div>
 
-      <!-- Loading screen (Toronto Explorer layout · ChatGPT Querétaro artwork · real QroBus) -->
-      <div id="loader">
+      <!-- Start & Loading overlay (Toronto Explorer flow · opens on Start screen, preloads in background) -->
+      <div id="loader" class="mode-start">
         <img class="loader-bg" src="./images/qroscape-loader-bg.webp" alt="" aria-hidden="true" />
+
+        <!-- Start / Landing content (visible immediately on open while 3D world preloads behind the scenes) -->
+        <div class="start-hero">
+          <img class="start-official-logo" src="./images/qroscape-logo.webp" alt="QROSCAPE: Querétaro en 3D" width="176" height="176" />
+          <div class="start-wordmark">
+            <h1 class="brand-hero-title">QROSCAPE<span class="brand-hero-dot" aria-hidden="true"></span></h1>
+            <p class="brand-hero-subtitle">Querétaro en 3D</p>
+          </div>
+          <p class="start-tagline">Explora, recorre y vive la ciudad de Querétaro en un mundo 3D interactivo.</p>
+          <button type="button" id="btn-play" class="start-play-btn">Jugar</button>
+          <div class="start-controls" aria-label="Controles principales">
+            <span class="start-ctrl">
+              <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Manejar
+            </span>
+            <span class="start-ctrl">
+              <kbd>Espacio</kbd> Claxon
+            </span>
+            <span class="start-ctrl">
+              <kbd>V</kbd> Vehículo
+            </span>
+            <span class="start-ctrl">
+              <kbd>C</kbd> Cámara
+            </span>
+          </div>
+        </div>
+        <button type="button" id="btn-credits" class="start-credits-btn">Créditos</button>
+
+        <!-- Credits modal (minimal attribution overlay) -->
+        <div id="credits-modal" class="credits-modal" role="dialog" aria-modal="true" aria-labelledby="credits-title" hidden>
+          <div class="credits-card">
+            <div class="credits-head">
+              <h2 id="credits-title">Créditos y datos abiertos</h2>
+              <button type="button" id="btn-credits-close" class="credits-close" aria-label="Cerrar créditos">✕</button>
+            </div>
+            <p>Proyecto interactivo por <strong>Isaac Capitanachi</strong> · Querétaro en 3D (<strong>MIT</strong>).</p>
+            <ul>
+              <li><strong>Cartografía y red vial:</strong> OpenStreetMap (ODbL)</li>
+              <li><strong>Negocios locales:</strong> INEGI DENUE Querétaro</li>
+              <li><strong>Paradas QroBus:</strong> AMEQ GTFS v25</li>
+              <li><strong>Relieve y alturas:</strong> AWS Terrain Tiles / Copernicus · DLR WSF3D (CC-BY-4.0)</li>
+              <li><strong>Huellas catastrales:</strong> UrbanLab Qro (Catastro 2016)</li>
+              <li><strong>Materiales PBR:</strong> Poly Haven (CC0)</li>
+              <li><strong>Color aéreo de referencia:</strong> Esri World Imagery</li>
+              <li><strong>Motor 3D:</strong> Three.js · Vite · Blender 4.5 LTS</li>
+            </ul>
+          </div>
+        </div>
+
+        <!-- Centered Loading content (shown smoothly only if user clicks Jugar before preload completes) -->
         <div class="loader-hero">
           <img class="loader-official-logo" src="./images/qroscape-logo.webp" alt="QROSCAPE: Querétaro en 3D" width="176" height="176" />
           <div class="loader-wordmark">
@@ -117,7 +166,7 @@
           </svg>
         </div>
 
-        <!-- Bottom loading footer (status left · hint center · percentage right · thin sunset-yellow edge) -->
+        <!-- Bottom loading footer (shown in mode-loading) -->
         <div class="loader-footer">
           <span id="loader-status">Cargando el juego</span>
           <span id="loader-hint">Descargando trazo real de Querétaro…</span>
