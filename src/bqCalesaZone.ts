@@ -1938,29 +1938,42 @@ export function buildBqCalesaZone(
     const signCenterY = sg.clearH + panelH * 0.5
 
     // Vertical galvanized pole
-    const poleH = signCenterY + 0.55
+    const armZ = localSignZ - 0.16
+    const armY = signCenterY
+    const poleH = armY + 0.30
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.145, poleH, 8), galvSteelMat)
     pole.position.set(0, poleH * 0.5, 0)
     pole.castShadow = true
     signGroup.add(pole)
 
-    // Horizontal cantilever mast arm placed STRICTLY BEHIND the sign panel (-Z local) and near its top
-    // so zero bar ever crosses in front of "← AV 5 DE FEBRERO"!
-    const armZ = localSignZ - 0.14
-    const armY = signCenterY + panelH * 0.28
-    const armLen = Math.hypot(localSignX, armZ) + panelW * 0.44
-    const armAng = Math.atan2(armZ, localSignX)
-    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.064, 0.082, armLen, 7), galvSteelMat)
+    // Rear offset stub from pole (0, armY, 0) back to the parallel beam plane (0, armY, armZ)
+    // so the cross-arm runs strictly parallel BEHIND the sign panel and never pierces its face!
+    const stubLen = Math.abs(armZ)
+    if (stubLen > 0.05) {
+      const stub = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.082, stubLen, 7), galvSteelMat)
+      stub.rotation.x = Math.PI * 0.5
+      stub.position.set(0, armY, armZ * 0.5)
+      stub.castShadow = true
+      signGroup.add(stub)
+      const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.18, 7), galvSteelMat)
+      collar.position.set(0, armY, armZ)
+      signGroup.add(collar)
+    }
+
+    // Horizontal cantilever mast arm strictly parallel to board (-Z local) at vertical center
+    // so it NEVER peeks above the top green border or crosses the front from photo4 or side views!
+    const armEndX = localSignX + panelW * 0.32
+    const armLen = Math.max(0.5, armEndX)
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.078, armLen, 7), galvSteelMat)
     arm.rotation.z = Math.PI * 0.5
-    arm.rotation.y = -armAng
-    arm.position.set(Math.cos(armAng) * armLen * 0.5, armY, Math.sin(armAng) * armLen * 0.5)
+    arm.position.set(armLen * 0.5, armY, armZ)
     arm.castShadow = true
     signGroup.add(arm)
 
-    // Rear structural mounting brackets joining arm behind the aluminum backplate
+    // Rear structural mounting brackets strictly hidden behind the aluminum backplate
     for (const bx of [-panelW * 0.28, panelW * 0.28]) {
-      const strut = new THREE.Mesh(new THREE.BoxGeometry(0.09, panelH * 0.72, 0.14), galvSteelMat)
-      strut.position.set(localSignX + bx, signCenterY + 0.08, localSignZ - 0.06)
+      const strut = new THREE.Mesh(new THREE.BoxGeometry(0.09, panelH * 0.58, 0.16), galvSteelMat)
+      strut.position.set(localSignX + bx, signCenterY, localSignZ - 0.08)
       signGroup.add(strut)
     }
 
@@ -1983,8 +1996,13 @@ export function buildBqCalesaZone(
     board.userData.noPs1Snap = true
     signGroup.add(board)
 
-    // Left mast-mounted green traffic signal hanging neatly beside the panel (clear of text!)
-    addSignalHead(signGroup, localSignX - panelW * 0.57, signCenterY - 0.12, localSignZ - 0.02, 'green')
+    // Left mast-mounted green traffic signal hanging neatly beside the panel (clear of text & mounted to arm!)
+    const sigX = localSignX - panelW * 0.57
+    const sigZ = localSignZ - 0.02
+    const sigBracket = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.14, 0.18), galvSteelMat)
+    sigBracket.position.set(sigX, armY, (armZ + sigZ) * 0.5)
+    signGroup.add(sigBracket)
+    addSignalHead(signGroup, sigX, signCenterY - 0.12, sigZ, 'green')
     signGroup.updateMatrixWorld(true)
     group.add(signGroup)
     colliders.push(makeColliderCircle(sg.poleX, sg.poleZ, 0.28))

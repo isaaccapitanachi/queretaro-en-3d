@@ -1302,16 +1302,16 @@ function buildBuildingsMeshes(
         cornCol.push(cr, cg, cb)
       }
 
-      // Top parapet cap (returns inward toward roof)
+      // Top parapet cap (returns inward toward roof, CCW facing +Y upward!)
       const inX = -nx * 0.28
       const inZ = -nz * 0.28
       cornPos.push(
         ax, topY, az,
+        bx + inX, topY, bz + inZ,
         bx, topY, bz,
-        bx + inX, topY, bz + inZ,
         ax, topY, az,
-        bx + inX, topY, bz + inZ,
-        ax + inX, topY, az + inZ
+        ax + inX, topY, az + inZ,
+        bx + inX, topY, bz + inZ
       )
       for (let k = 0; k < 6; k++) {
         cornNorm.push(0, 1, 0)
