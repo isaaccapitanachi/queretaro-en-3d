@@ -1,6 +1,6 @@
 # Querétaro en 3D · Videojuego
 
-**[Abrir demo en vivo en Vercel ↗](https://queretaro-en-3d.vercel.app/)** · **[Atlas comunitario México 3D ↗](https://coystan.github.io/mexico-3d/)**
+**[Abrir demo en vivo en qroscape.top ↗](https://qroscape.top/)** · **[Atlas comunitario México 3D ↗](https://coystan.github.io/mexico-3d/)**
 
 Recorrido web interactivo en 3D por **Santiago de Querétaro** —Calzada de los Arcos, paso deprimido de Blvd. Bernardo Quintana, Alameda Hidalgo, Distrito Alameda (Centro Cultural Manuel Gómez Morín, cúpula del Péndulo de Foucault y Estadio Olímpico) y Centro Histórico— a bordo de la camioneta amarilla de **Pedro González Quiroz («El Ánimo»)**, un **Nissan March 2013** o un **QroBus Navideño**.
 
@@ -152,7 +152,7 @@ python3 scripts/build_heights_dem.py
 
 ## Integración con México 3D y contribuciones
 
-Este proyecto tiene Pull Request abierto hacia el atlas federado comunitario **[CoyStan/mexico-3d](https://github.com/CoyStan/mexico-3d)** con la ficha validada [`queretaro-el-animo.city.json`](./queretaro-el-animo.city.json).
+Este proyecto forma parte del atlas federado comunitario **[CoyStan/mexico-3d](https://github.com/CoyStan/mexico-3d)** (PR #4 integrado) con la ficha validada [`queretaro-el-animo.city.json`](./queretaro-el-animo.city.json).
 
 Las contribuciones son bienvenidas — consulta [`CONTRIBUTING.md`](./CONTRIBUTING.md) y abre un Pull Request hacia `main`.
 

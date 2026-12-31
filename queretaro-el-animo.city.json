@@ -13,7 +13,7 @@
     "modelos_blender": "8"
   },
   "engine": "Three.js + TypeScript + Vite + Blender 4.5",
-  "live_url": "https://queretaro-en-3d.vercel.app/",
+  "live_url": "https://qroscape.top/",
   "repo_url": "https://github.com/isaaccapitanachi/queretaro-en-3d",
   "author": {
     "name": "Isaac Capitanachi",

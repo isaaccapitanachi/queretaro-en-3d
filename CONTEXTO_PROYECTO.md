@@ -6,10 +6,10 @@
 
 ## 1. Identidad y URLs
 
-- **Proyecto:** Querétaro en 3D · El Ánimo
-- **Demo en producción (Vercel):** `https://queretaro-en-3d.vercel.app/`
+- **Proyecto:** QROSCAPE · Querétaro en 3D
+- **Demo en producción (Vercel):** `https://qroscape.top/` (alias heredado: `https://queretaro-en-3d.vercel.app/`)
 - **Repositorio GitHub:** `https://github.com/isaaccapitanachi/queretaro-en-3d`
-- **Atlas comunitario:** PR abierto hacia `CoyStan/mexico-3d` usando [`queretaro-el-animo.city.json`](./queretaro-el-animo.city.json).
+- **Atlas comunitarios:** integrado en `CoyStan/mexico-3d` (PR #4) usando [`queretaro-el-animo.city.json`](./queretaro-el-animo.city.json) · PR abierto en `william-wei-zhu/opencities` (#1556).
 - **Licencia:** MIT · **Cero datos de Google Maps / Places / Open Buildings**.
 
 ---

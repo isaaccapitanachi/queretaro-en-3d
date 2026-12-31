@@ -2087,10 +2087,10 @@ hudBackdrop.addEventListener('click', () => {
   const shareBtn = document.getElementById('btn-share')!
   let shareToastTimer: number | undefined
   shareBtn.addEventListener('click', () => {
-    const url = 'https://queretaro-en-3d.vercel.app/'
+    const url = 'https://qroscape.top/'
     const showResult = (copied: boolean) => {
       shareBtn.classList.toggle('active', copied)
-      boundaryToast.textContent = copied ? 'Enlace copiado · queretaro-en-3d.vercel.app' : 'queretaro-en-3d.vercel.app'
+      boundaryToast.textContent = copied ? 'Enlace copiado · qroscape.top' : 'qroscape.top'
       boundaryToast.classList.add('visible')
       window.clearTimeout(shareToastTimer)
       shareToastTimer = window.setTimeout(() => {
