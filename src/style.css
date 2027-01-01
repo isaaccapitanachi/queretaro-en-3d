@@ -964,7 +964,8 @@ body.theme-night #brand-time-icon .icon-night {
   color: rgba(255, 255, 255, 0.6);
 }
 
-a.menu-row {
+a.menu-row,
+a.icon-btn {
   text-decoration: none;
 }
 
