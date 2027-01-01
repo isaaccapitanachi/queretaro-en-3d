@@ -709,6 +709,38 @@ body.theme-night #brand-time-icon .icon-night {
   gap: 8px;
 }
 
+.hud-top-right .icon-btn {
+  width: 32px;
+  height: 32px;
+  opacity: 0.85;
+}
+
+/* Quick actions down the right edge at mid-screen height (Drive Slovenia style) */
+.hud-side-actions {
+  position: fixed;
+  right: 16px;
+  top: 46%;
+  transform: translateY(-50%);
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.hud-side-actions .icon-btn {
+  width: 34px;
+  height: 34px;
+  opacity: 0.88;
+  border-width: 1.5px;
+  background: rgba(13, 20, 32, 0.5);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.hud-side-actions #btn-goto {
+  border-radius: 10px;
+}
+
 .seg-group {
   display: inline-flex;
   flex-wrap: wrap;
@@ -1739,6 +1771,9 @@ body.force-touch .hud-map {
   }
   .hud-top-right {
     top: 12px;
+    right: 12px;
+  }
+  .hud-side-actions {
     right: 12px;
   }
   /* Keep minimap clear of the button row; aerial zoom sits above the right cluster */
