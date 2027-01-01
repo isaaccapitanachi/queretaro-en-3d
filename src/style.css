@@ -350,34 +350,31 @@ body,
   margin-top: 1rem;
   padding-top: 0.9rem;
   border-top: 1px solid rgba(255, 245, 227, 0.16);
+  text-align: center;
 }
 
-.credits-support h3 {
-  font-size: 0.85rem;
-  font-weight: 700;
-  margin: 0 0 0.45rem;
+.credits-kofi-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0.3rem 0 0.55rem;
+  padding: 0.62rem 1.35rem;
+  border-radius: 999px;
+  background: var(--animo-yellow);
+  color: #171310;
+  font-size: 0.9rem;
+  font-weight: 800;
+  text-decoration: none;
 }
 
-.credits-support h4 {
-  font-size: 0.75rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--animo-yellow);
-  margin: 0.85rem 0 0.35rem;
+.credits-kofi-btn:hover {
+  background: var(--animo-yellow-hover);
 }
 
-.credits-support a {
-  color: var(--animo-yellow);
-  font-weight: 700;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-.credits-supporters {
-  list-style: none;
-  padding-left: 0;
-  font-style: italic;
+.credits-support .credits-support-goal {
+  font-size: 0.72rem;
+  color: rgba(255, 245, 227, 0.62);
+  margin-bottom: 0;
 }
 
 /* --- CENTERED LOADING VIEW (shown only if Jugar clicked while still preloading) --- */
@@ -969,30 +966,6 @@ body.theme-night #brand-time-icon .icon-night {
 
 a.menu-row {
   text-decoration: none;
-}
-
-.menu-support {
-  margin-top: 14px;
-  padding: 12px 14px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.04);
-}
-
-.menu-support p {
-  margin: 0;
-  font-size: 0.82rem;
-  line-height: 1.5;
-  color: rgba(238, 242, 247, 0.88);
-}
-
-.menu-support-goal {
-  margin-top: 0.5rem;
-  color: rgba(238, 242, 247, 0.68);
-}
-
-.menu-support-goal strong {
-  color: var(--animo-yellow);
 }
 
 /* Selection popup card (Passport style) */
