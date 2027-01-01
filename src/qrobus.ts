@@ -316,8 +316,8 @@ export function createPlayableQroBus(): PlayerVehicle {
   let glbRouteSignMats: THREE.MeshStandardMaterial[] = []
   let glbXmasMats: THREE.MeshStandardMaterial[] = []
 
-  // Swap in Blender-exported QroBus Navideño GLB cleanly once loaded (procedural stays as fallback)
-  loadPs1Glb('./models/qrobus_navideno.glb', { cloneMaterials: true })
+  // Swap in Blender-exported normal-livery QroBus GLB cleanly once loaded (procedural stays as fallback)
+  loadPs1Glb('./models/qrobus_normal.glb', { cloneMaterials: true })
     .then((loaded) => {
       loaded.scene.updateMatrixWorld(true)
       const glbWheelsRoot = new THREE.Group()

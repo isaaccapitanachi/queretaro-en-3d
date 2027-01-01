@@ -54,6 +54,34 @@ interface RoutePath {
   total: number
   stopDists: number[]
   nextStop: number
+  short: string
+}
+
+const routeSignTexCache = new Map<string, THREE.CanvasTexture>()
+const routeSignTexture = (short: string): THREE.CanvasTexture => {
+  const cached = routeSignTexCache.get(short)
+  if (cached) return cached
+  const cv = document.createElement('canvas')
+  cv.width = 256
+  cv.height = 128
+  const ctx = cv.getContext('2d')!
+  ctx.fillStyle = '#10141a'
+  ctx.fillRect(0, 0, 256, 128)
+  ctx.strokeStyle = '#f26522'
+  ctx.lineWidth = 6
+  ctx.strokeRect(5, 5, 246, 118)
+  ctx.textAlign = 'center'
+  ctx.fillStyle = '#ffb000'
+  ctx.font = '900 58px Montserrat, sans-serif'
+  ctx.fillText(short, 128, 68)
+  ctx.fillStyle = '#f4f6f8'
+  ctx.font = '700 21px Montserrat, sans-serif'
+  ctx.fillText('Q R O B U S', 128, 104)
+  const tex = new THREE.CanvasTexture(cv)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.anisotropy = 2
+  routeSignTexCache.set(short, tex)
+  return tex
 }
 
 const sampleRoutePath = (
@@ -1703,7 +1731,7 @@ export function createLivingWorld(
         wheelRadius: 0.46,
         headlights: built.headlights,
         taillights: built.taillights,
-        route: { pts: pat.path, cum, total, stopDists: pat.stopDists, nextStop }
+        route: { pts: pat.path, cum, total, stopDists: pat.stopDists, nextStop, short: pat.short }
       })
       routeBusCount++
     }
@@ -1739,6 +1767,26 @@ export function createLivingWorld(
           agent.wheels = loaded.wheels
           agent.wheelRadius = wheelRadius
           agent.glbLoaded = true
+          // Per-route destination sign: clone the shared Mat_RouteSign with
+          // this bus pattern's short name (front placard + emissive pool).
+          if (kind === 'qrobus' && agent.route) {
+            const tex = routeSignTexture(agent.route.short)
+            agent.mesh.traverse((o) => {
+              const mesh = o as THREE.Mesh
+              if (!mesh.isMesh || !Array.isArray(mesh.material)) return
+              const idx = mesh.material.findIndex((m) => (m as THREE.Material)?.name?.startsWith('Mat_RouteSign'))
+              if (idx < 0) return
+              const clone = (mesh.material[idx] as THREE.MeshStandardMaterial).clone()
+              clone.map = tex
+              clone.emissiveMap = tex
+              clone.emissive = new THREE.Color(0xffffff)
+              clone.needsUpdate = true
+              const arr = [...mesh.material]
+              arr[idx] = clone
+              mesh.material = arr
+              pool.routeSigns.push(clone)
+            })
+          }
         }
         attach(matching[0], first)
         for (let i = 1; i < matching.length; i++) {
@@ -1750,7 +1798,7 @@ export function createLivingWorld(
         console.warn(`[living] Failed to load ${url}, keeping procedural traffic fallback:`, err)
       })
   }
-  registerTrafficGlb('qrobus', './models/qrobus_navideno.glb', 0.46)
+  registerTrafficGlb('qrobus', './models/qrobus_normal.glb', 0.46)
   registerTrafficGlb('taxi_yellow', './models/taxi_amarillo.glb', 0.315)
   registerTrafficGlb('qrotaxi', './models/qrotaxi_azul.glb', 0.315)
 
