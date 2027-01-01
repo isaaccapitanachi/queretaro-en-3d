@@ -157,7 +157,7 @@ async function init() {
   const menuValueTime = document.getElementById('menu-value-time')!
   const menuValueCamera = document.getElementById('menu-value-camera')!
   const menuValueRender = document.getElementById('menu-value-render')!
-  const menuValueSpots = document.getElementById('menu-value-spots')!
+  const menuValueSpots = document.getElementById('menu-value-spots')
   const menuValueAudio = document.getElementById('menu-value-audio')!
   const controlsCloseBtn = document.getElementById('btn-close-controls')!
   const onscreenControlsToggle = document.getElementById('toggle-onscreen-controls') as HTMLInputElement
@@ -1825,7 +1825,7 @@ async function init() {
       btn.classList.toggle('active', isSelected)
       btn.setAttribute('aria-selected', String(isSelected))
     })
-    menuValueSpots.textContent = shortLabel
+    if (menuValueSpots) menuValueSpots.textContent = shortLabel
     setHudMenuOpen(false)
     if (opts?.toast) showHudToast(opts.toast, 2400)
   }
