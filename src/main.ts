@@ -40,15 +40,6 @@ import {
 } from './pbrTextures'
 import { getRoadSurfaceYOffset } from './streetSurfaces'
 
-const SHOUT_PHRASES = [
-  '¡ÁNIMO!',
-  '¡ECUÁNIMO!',
-  '¡ÁNIMO, QUERÉTARO!',
-  '¡PURA BUENA VIBRA!',
-  '¡CON TODO EL ÁNIMO!',
-  '¡ÁNIMO, MI GENTE!'
-]
-
 function headingToCompass(yaw: number): string {
   // Forward is (-sin(yaw), -cos(yaw)): 0 = N, -PI/2 = E, PI = S, PI/2 = W
   const deg = (((-yaw * 180) / Math.PI) % 360 + 360) % 360
@@ -77,15 +68,6 @@ async function init() {
     if (enteredGame) return
     enteredGame = true
     loaderEl.classList.add('hidden')
-    window.setTimeout(() => {
-      const bubble = document.createElement('div')
-      bubble.className = 'shout-bubble'
-      bubble.textContent = '¡ÁNIMO, QUERÉTARO!'
-      bubble.style.left = `${window.innerWidth * 0.5}px`
-      bubble.style.top = `${window.innerHeight * 0.44}px`
-      shoutLayer.appendChild(bubble)
-      window.setTimeout(() => bubble.remove(), 1700)
-    }, 350)
   }
 
   const handlePlayClick = () => {
@@ -135,7 +117,6 @@ async function init() {
     if (loaderHint && hint !== undefined) loaderHint.textContent = hint
   }
   const canvas = document.getElementById('scene') as HTMLCanvasElement
-  const shoutLayer = document.getElementById('shout-layer')!
   const locationLabel = document.getElementById('location-label')!
   const speedReadout = document.getElementById('speed-readout')!
   const headingReadout = document.getElementById('heading-readout')!
@@ -1042,7 +1023,6 @@ async function init() {
   let timeOfDay: TimeOfDay = 'golden'
   let weatherMode: WeatherMode = 'sunshower'
   let baseSunIntensity = 2.38
-  let phraseIdx = 0
 
   // Orbit / free-roam aerial camera state
   let orbitYaw = vehicle.yaw + 0.42
@@ -1123,32 +1103,6 @@ async function init() {
     lastShoutMs = nowMs
 
     vehicle.honkTimer = 1.85
-
-    // Spawn floating comic speech bubble directly above the vehicle
-    const bubble = document.createElement('div')
-    bubble.className = 'shout-bubble'
-    bubble.textContent =
-      activeVehicleId === 'qrobus'
-        ? '¡PRÓXIMA PARADA: LOS ARCOS!'
-        : activeVehicleId === 'march'
-          ? '¡PII-PII! · QUERÉTARO'
-          : SHOUT_PHRASES[phraseIdx % SHOUT_PHRASES.length]
-    phraseIdx++
-
-    let sx = window.innerWidth * 0.5
-    let sy = window.innerHeight * 0.44
-    if (cameraMode === 'orbit') {
-      const worldTop = new THREE.Vector3(vehicle.x, vehicleElev + 3.2, vehicle.z)
-      worldTop.project(camera)
-      if (worldTop.z < 1) {
-        sx = THREE.MathUtils.clamp((worldTop.x * 0.5 + 0.5) * window.innerWidth, 120, window.innerWidth - 120)
-        sy = THREE.MathUtils.clamp((-worldTop.y * 0.5 + 0.5) * window.innerHeight, 110, window.innerHeight - 150)
-      }
-    }
-    bubble.style.left = `${sx}px`
-    bubble.style.top = `${sy}px`
-    shoutLayer.appendChild(bubble)
-    window.setTimeout(() => bubble.remove(), 2450)
 
     try {
       audio.playHorn(activeVehicleId)

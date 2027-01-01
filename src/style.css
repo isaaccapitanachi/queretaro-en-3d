@@ -580,53 +580,6 @@ body,
   }
 }
 
-/* Shout layer (¡ÁNIMO!) */
-#shout-layer {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  pointer-events: none;
-  overflow: hidden;
-}
-
-.shout-bubble {
-  position: absolute;
-  transform: translate(-50%, -100%) scale(0.95);
-  padding: 0.5rem 1.05rem;
-  border-radius: 999px;
-  background: var(--animo-yellow);
-  color: #141210;
-  font-weight: 800;
-  font-size: clamp(1rem, 2vw, 1.4rem);
-  letter-spacing: 0.02em;
-  border: 2.5px solid #141210;
-  box-shadow: 0 6px 0 rgba(20, 18, 16, 0.9), 0 12px 28px rgba(0, 0, 0, 0.28);
-  white-space: nowrap;
-  animation: shout-pop 2.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-@keyframes shout-pop {
-  0% {
-    opacity: 0;
-    transform: translate(-50%, -60%) scale(0.55) rotate(-5deg);
-  }
-  12% {
-    opacity: 1;
-    transform: translate(-50%, -115%) scale(1.08) rotate(2deg);
-  }
-  24% {
-    transform: translate(-50%, -124%) scale(1) rotate(-1deg);
-  }
-  80% {
-    opacity: 1;
-    transform: translate(-50%, -180%) scale(1.02) rotate(0deg);
-  }
-  100% {
-    opacity: 0;
-    transform: translate(-50%, -235%) scale(0.92) rotate(3deg);
-  }
-}
-
 /* HUD Title — Drive Slovenia style: plain text over the scene, no card/fill */
 .hud-title {
   position: fixed;
