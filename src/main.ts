@@ -5,7 +5,7 @@ import { createAnimoTruck } from './truck'
 import { createNissanMarch } from './march'
 import { createPlayableQroBus } from './qrobus'
 import { buildCity, type AerialCityOptions } from './city'
-import { createLivingWorld } from './living'
+import { createLivingWorld, type QrobusRoutePattern } from './living'
 import { buildDenueStorefronts, type DenueWorld } from './denueStorefronts'
 import { buildQrobusStops, type QrobusStopsWorld } from './qrobusStops'
 import { buildStreetLife } from './streetLife'
@@ -152,10 +152,11 @@ async function init() {
 
   setLoaderProgress(30, 'Cargando el juego', 'Descargando trazo real de Querétaro…')
 
-  const [resp, denueResp, qrobusStopsResp, monumentosResp, demResp, heightsResp, roofsResp, canopyResp, urbanlabZeneaResp, urbanlabMiradorResp, urbanlabCentroResp, urbanlabPonienteResp, urbanlabSurResp, urbanlabAlamedaResp, urbanlabNororienteResp, urbanlabEzequielResp, urbanlabFillResp, universidadSliceResp, bqCalesaResp, groundTex, pbrLib, streetPbrLib] = await Promise.all([
+  const [resp, denueResp, qrobusStopsResp, qrobusRoutesResp, monumentosResp, demResp, heightsResp, roofsResp, canopyResp, urbanlabZeneaResp, urbanlabMiradorResp, urbanlabCentroResp, urbanlabPonienteResp, urbanlabSurResp, urbanlabAlamedaResp, urbanlabNororienteResp, urbanlabEzequielResp, urbanlabFillResp, universidadSliceResp, bqCalesaResp, groundTex, pbrLib, streetPbrLib] = await Promise.all([
     fetch('./data/queretaro.json'),
     fetch('./data/denue_queretaro.json').catch(() => null),
     fetch('./data/qrobus_stops.json').catch(() => null),
+    fetch('./data/qrobus_routes.json').catch(() => null),
     fetch('./data/monumentos_centro.json').catch(() => null),
     fetch('./data/queretaro_dem.json').catch(() => null),
     fetch('./data/queretaro_heights.json').catch(() => null),
@@ -184,6 +185,10 @@ async function init() {
   const denueData = denueResp && denueResp.ok ? ((await denueResp.json()) as DenueData) : null
   const qrobusStopsData =
     qrobusStopsResp && qrobusStopsResp.ok ? ((await qrobusStopsResp.json()) as QrobusStopsData) : null
+  const qrobusRoutesData =
+    qrobusRoutesResp && qrobusRoutesResp.ok
+      ? ((await qrobusRoutesResp.json()) as { patterns?: QrobusRoutePattern[] })
+      : null
   const monumentosData =
     monumentosResp && monumentosResp.ok ? ((await monumentosResp.json()) as CentroMonumentosData) : null
   const demData = demResp && demResp.ok ? ((await demResp.json()) as DemData) : null
@@ -691,7 +696,7 @@ async function init() {
   const city = buildCity(cityData, terrain.sampleY, aerialOpts)
   scene.add(city.group)
 
-  const living = createLivingWorld(cityData, terrain.sampleY)
+  const living = createLivingWorld(cityData, terrain.sampleY, qrobusRoutesData?.patterns ?? [])
   scene.add(living.group)
 
   // Real Querétaro businesses from INEGI DENUE (Etapa 4: PS1 signage, awnings & corner-store details)

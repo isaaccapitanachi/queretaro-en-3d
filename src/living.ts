@@ -29,6 +29,52 @@ export interface LivingWorld {
 
 type TrafficKind = 'taxi_yellow' | 'qrotaxi' | 'qrobus' | 'car' | 'pickup'
 
+export interface QrobusRoutePattern {
+  routeId: string
+  short: string
+  long: string
+  color: string
+  direction: string
+  headsign: string
+  stops: { id: string; x: number; z: number }[]
+  stopDists: number[]
+  path: [number, number][]
+  lengthM: number
+  travelSec: number
+  headwaySec: number
+  tripsPerDay: number
+  firstDepSec: number
+  lastDepSec: number
+  snapped: boolean
+}
+
+interface RoutePath {
+  pts: [number, number][]
+  cum: number[]
+  total: number
+  stopDists: number[]
+  nextStop: number
+}
+
+const sampleRoutePath = (
+  pts: [number, number][],
+  cum: number[],
+  total: number,
+  dist: number
+): { x: number; z: number; dx: number; dz: number } => {
+  const d = ((dist % total) + total) % total
+  let i = 1
+  while (i < cum.length - 1 && cum[i] < d) i++
+  const segLen = cum[i] - cum[i - 1] || 1
+  const t = (d - cum[i - 1]) / segLen
+  return {
+    x: pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t,
+    z: pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t,
+    dx: (pts[i][0] - pts[i - 1][0]) / segLen,
+    dz: (pts[i][1] - pts[i - 1][1]) / segLen
+  }
+}
+
 interface TrafficAgent {
   kind: TrafficKind
   mesh: THREE.Group
@@ -52,6 +98,7 @@ interface TrafficAgent {
   taillights: THREE.MeshStandardMaterial
   trench?: boolean
   glbLoaded?: boolean
+  route?: RoutePath
 }
 
 interface LiveryEmissivePool {
@@ -1522,7 +1569,8 @@ function buildAlamedaPerimeterAndGomezMorin(
 
 export function createLivingWorld(
   data: CityData,
-  sampleY: (x: number, z: number) => number = () => 0
+  sampleY: (x: number, z: number) => number = () => 0,
+  routePatterns: QrobusRoutePattern[] = []
 ): LivingWorld {
   const group = new THREE.Group()
   const aq = data.landmarks.acueducto_line
@@ -1551,7 +1599,7 @@ export function createLivingWorld(
 
   const addTrafficLane = (
     x0: number, z0: number, x1: number, z1: number,
-    count: number, speedMin: number, speedMax: number, busChance = 5,
+    count: number, speedMin: number, speedMax: number,
     trench = false
   ) => {
     const ldx = x1 - x0; const ldz = z1 - z0; const len = Math.hypot(ldx, ldz)
@@ -1561,8 +1609,7 @@ export function createLivingWorld(
     for (let i = 0; i < count; i++) {
       const r = (i * 0.6180339 + 0.17) % 1
       let kind: 'taxi_yellow' | 'qrotaxi' | 'qrobus' | 'car' | 'pickup' = 'car'
-      if (i % busChance === 0) kind = 'qrobus'
-      else if (i % 5 === 1) kind = 'taxi_yellow'
+      if (i % 5 === 1) kind = 'taxi_yellow'
       else if (i % 5 === 2) kind = 'qrotaxi'
       else if (i % 6 === 4) kind = 'pickup'
 
@@ -1582,7 +1629,7 @@ export function createLivingWorld(
         fallback: built.fallback,
         p0x: x0, p0z: z0, dx: dirX, dz: dirZ, len,
         dist: startDist,
-        baseSpeed: kind === 'qrobus' ? baseSpeed * 0.78 : baseSpeed,
+        baseSpeed,
         curSpeed: baseSpeed,
         stopTimer: 0,
         halfW: built.halfW,
@@ -1599,20 +1646,68 @@ export function createLivingWorld(
   }
 
   // Calzada de los Arcos (eastbound & westbound)
-  addTrafficLane(p1[0] + ux * 35 + nx * 9.3, p1[1] + uz * 35 + nz * 9.3, p1[0] + ux * (aqLen - 35) + nx * 9.3, p1[1] + uz * (aqLen - 35) + nz * 9.3, 12, 11, 17, 6)
-  addTrafficLane(p1[0] + ux * (aqLen - 35) - nx * 10.2, p1[1] + uz * (aqLen - 35) - nz * 10.2, p1[0] + ux * 35 - nx * 10.2, p1[1] + uz * 35 - nz * 10.2, 12, 11, 17, 6)
+  addTrafficLane(p1[0] + ux * 35 + nx * 9.3, p1[1] + uz * 35 + nz * 9.3, p1[0] + ux * (aqLen - 35) + nx * 9.3, p1[1] + uz * (aqLen - 35) + nz * 9.3, 12, 11, 17)
+  addTrafficLane(p1[0] + ux * (aqLen - 35) - nx * 10.2, p1[1] + uz * (aqLen - 35) - nz * 10.2, p1[0] + ux * 35 - nx * 10.2, p1[1] + uz * 35 - nz * 10.2, 12, 11, 17)
 
   // Blvd. Bernardo Quintana main carriageways through the Los Arcos trench (real OSM centres)
   const bqWestA = bqUnloc(bqLaneCenter(-116, -1), -116)
   const bqWestB = bqUnloc(bqLaneCenter(208, -1), 208)
-  addTrafficLane(bqWestA[0], bqWestA[1], bqWestB[0], bqWestB[1], 6, 15, 22, 4, true)
+  addTrafficLane(bqWestA[0], bqWestA[1], bqWestB[0], bqWestB[1], 6, 15, 22, true)
   const bqEastA = bqUnloc(bqLaneCenter(208, 1), 208)
   const bqEastB = bqUnloc(bqLaneCenter(-116, 1), -116)
-  addTrafficLane(bqEastA[0], bqEastA[1], bqEastB[0], bqEastB[1], 6, 15, 22, 4, true)
+  addTrafficLane(bqEastA[0], bqEastA[1], bqEastB[0], bqEastB[1], 6, 15, 22, true)
 
   // Av. Constituyentes right past Alameda Hidalgo & Gómez Morín (accurate OSM asphalt lane centerlines!)
-  addTrafficLane(-385, 786, -108, 680, 8, 12, 17, 3)
-  addTrafficLane(-148, 672, -396, 768, 7, 12, 17, 3)
+  addTrafficLane(-385, 786, -108, 680, 8, 12, 17)
+  addTrafficLane(-148, 672, -396, 768, 7, 12, 17)
+
+  // Real QroBus route buses (GTFS-2): follow derived route geometry at the
+  // pattern's median speed, spaced by its real simultaneous count
+  // (travelSec/headwaySec, capped), dwelling briefly at each scheduled stop.
+  const ROUTE_BUS_BUDGET = 18
+  let routeBusCount = 0
+  routePatterns.forEach((pat, patIdx) => {
+    if (routeBusCount >= ROUTE_BUS_BUDGET || pat.path.length < 2) return
+    const cum = [0]
+    for (let i = 1; i < pat.path.length; i++) {
+      cum.push(cum[i - 1] + Math.hypot(pat.path[i][0] - pat.path[i - 1][0], pat.path[i][1] - pat.path[i - 1][1]))
+    }
+    const total = cum[cum.length - 1]
+    if (total < 50) return
+    const nBuses = Math.max(1, Math.min(3, Math.round(pat.travelSec / Math.max(120, pat.headwaySec))))
+    const speed = THREE.MathUtils.clamp(total / Math.max(60, pat.travelSec), 5, 13)
+    for (let k = 0; k < nBuses && routeBusCount < ROUTE_BUS_BUDGET; k++) {
+      const built = buildTrafficVehicle('qrobus', 0xf2f4f7)
+      built.group.rotation.order = 'YXZ'
+      const dist0 = (((k + (patIdx * 0.618) % 1) / nBuses) * total) % total
+      const s0 = sampleRoutePath(pat.path, cum, total, dist0)
+      built.group.rotation.y = Math.atan2(-s0.dx, -s0.dz)
+      built.group.position.set(s0.x, sampleY(s0.x, s0.z), s0.z)
+      group.add(built.group)
+      let nextStop = pat.stopDists.findIndex((d) => d > dist0)
+      if (nextStop < 0) nextStop = pat.stopDists.length
+      traffic.push({
+        kind: 'qrobus',
+        mesh: built.group,
+        fallback: built.fallback,
+        p0x: pat.path[0][0], p0z: pat.path[0][1], dx: s0.dx, dz: s0.dz, len: total,
+        dist: dist0,
+        baseSpeed: speed,
+        curSpeed: speed,
+        stopTimer: 0,
+        halfW: built.halfW,
+        halfL: built.halfL,
+        curX: s0.x,
+        curZ: s0.z,
+        wheels: built.wheels,
+        wheelRadius: 0.46,
+        headlights: built.headlights,
+        taillights: built.taillights,
+        route: { pts: pat.path, cum, total, stopDists: pat.stopDists, nextStop }
+      })
+      routeBusCount++
+    }
+  })
 
   // Preload shared Blender hero GLBs once per livery for AI traffic (shared materials, zero churn!)
   const liveryPools: LiveryEmissivePool[] = []
@@ -1833,6 +1928,10 @@ export function createLivingWorld(
     for (let i = 0; i < traffic.length; i++) {
       const a = traffic[i]
       if (a.stopTimer > 0) a.stopTimer = Math.max(0, a.stopTimer - dt)
+      if (a.route) {
+        const s = sampleRoutePath(a.route.pts, a.route.cum, a.route.total, a.dist)
+        a.dx = s.dx; a.dz = s.dz; a.curX = s.x; a.curZ = s.z
+      }
 
       const toPx = playerX - a.curX
       const toPz = playerZ - a.curZ
@@ -1841,9 +1940,22 @@ export function createLivingWorld(
       const shouldYield = a.stopTimer > 0 || (fwdDot > a.halfL && fwdDot < a.halfL + 11.5 && sideDist < a.halfW + 2.2)
 
       a.curSpeed = THREE.MathUtils.lerp(a.curSpeed, shouldYield ? 0 : a.baseSpeed, Math.min(1, dt * 5.5))
+      const prevDist = a.dist
       a.dist = (a.dist + a.curSpeed * dt) % a.len
-      a.curX = a.p0x + a.dx * a.dist
-      a.curZ = a.p0z + a.dz * a.dist
+      if (a.route) {
+        // Dwell briefly at each scheduled stop along the route
+        if (a.dist < prevDist) a.route.nextStop = 1
+        while (a.route.nextStop < a.route.stopDists.length && a.route.stopDists[a.route.nextStop] <= a.dist) {
+          a.stopTimer = Math.max(a.stopTimer, 1.2)
+          a.route.nextStop++
+        }
+        const s = sampleRoutePath(a.route.pts, a.route.cum, a.route.total, a.dist)
+        a.dx = s.dx; a.dz = s.dz; a.curX = s.x; a.curZ = s.z
+        a.mesh.rotation.y = Math.atan2(-s.dx, -s.dz)
+      } else {
+        a.curX = a.p0x + a.dx * a.dist
+        a.curZ = a.p0z + a.dz * a.dist
+      }
       const curY = trafficGroundY(a.trench, a.curX, a.curZ)
       a.mesh.position.set(a.curX, curY, a.curZ)
       // Pitch gently along local forward axis (-Z faces forward; rotation.order = 'YXZ')
