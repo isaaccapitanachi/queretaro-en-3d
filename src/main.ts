@@ -698,6 +698,7 @@ async function init() {
 
   const living = createLivingWorld(cityData, terrain.sampleY, qrobusRoutesData?.patterns ?? [])
   scene.add(living.group)
+  scene.onBeforeRender = (_renderer, _scene, viewer) => living.beforeDraw(viewer, sunLight)
 
   // Real Querétaro businesses from INEGI DENUE (Etapa 4: PS1 signage, awnings & corner-store details)
   const denueWorld: DenueWorld | null = denueData ? buildDenueStorefronts(denueData, terrain.sampleY) : null

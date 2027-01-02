@@ -10,6 +10,8 @@ import {
   getPs1StuccoTexture
 } from './ps1Textures'
 import { loadPs1Glb, type LoadedGlb } from './glbLoader'
+import { createInstancer, mergeStill, shareLooks } from './instancing'
+import { patchMaterialForPs1Snap } from './ps1Polish'
 
 export interface LivingWorld {
   group: THREE.Group
@@ -20,6 +22,8 @@ export interface LivingWorld {
     playerZ: number,
     timeOfDay: TimeOfDay
   ) => void
+  /** Call it right before drawing, when everything is in its place. */
+  beforeDraw: (camera: THREE.Camera, sun: THREE.DirectionalLight) => void
   resolveTrafficCollision: (
     x: number,
     z: number,
@@ -122,8 +126,7 @@ interface TrafficAgent {
   curZ: number
   wheels: THREE.Object3D[]
   wheelRadius: number
-  headlights: THREE.MeshStandardMaterial
-  taillights: THREE.MeshStandardMaterial
+  taillights: THREE.Mesh[]
   trench?: boolean
   glbLoaded?: boolean
   route?: RoutePath
@@ -372,6 +375,12 @@ function getRoundedBusGeo(): THREE.ExtrudeGeometry {
   return geo
 }
 
+// Every hand-made car shares its lights. The one that brakes swaps its taillights for the brighter ones.
+const headlightMat = new THREE.MeshStandardMaterial({ color: 0xfff9e6, emissive: 0xffebb2, emissiveIntensity: 0.25 })
+const taillightMat = new THREE.MeshStandardMaterial({ color: 0xcc1818, emissive: 0xbb0000, emissiveIntensity: 0.35 })
+const brakelightMat = new THREE.MeshStandardMaterial({ color: 0xcc1818, emissive: 0xbb0000, emissiveIntensity: 2.8 })
+patchMaterialForPs1Snap(brakelightMat)
+
 function buildTrafficVehicle(
   kind: TrafficKind,
   bodyHex: number
@@ -381,8 +390,7 @@ function buildTrafficVehicle(
   halfW: number
   halfL: number
   wheels: THREE.Object3D[]
-  headlights: THREE.MeshStandardMaterial
-  taillights: THREE.MeshStandardMaterial
+  taillights: THREE.Mesh[]
 } {
   const root = new THREE.Group()
   const group = new THREE.Group()
@@ -391,8 +399,8 @@ function buildTrafficVehicle(
 
   const darkMat = new THREE.MeshStandardMaterial({ color: 0x1a1d22, roughness: 0.72 })
   const glassMat = new THREE.MeshStandardMaterial({ color: 0x1b2936, roughness: 0.12, metalness: 0.35 })
-  const hlMat = new THREE.MeshStandardMaterial({ color: 0xfff9e6, emissive: 0xffebb2, emissiveIntensity: 0.25 })
-  const tlMat = new THREE.MeshStandardMaterial({ color: 0xcc1818, emissive: 0xbb0000, emissiveIntensity: 0.35 })
+  const hlMat = headlightMat
+  const tlMat = taillightMat
 
   const wheelGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.21, 14)
   wheelGeo.rotateZ(Math.PI / 2)
@@ -578,7 +586,8 @@ function buildTrafficVehicle(
     addWheel(0.82, 0.32, 1.24, 1.0)
   }
 
-  return { group: root, fallback: group, halfW, halfL, wheels, headlights: hlMat, taillights: tlMat }
+  const taillights = (group.children as THREE.Mesh[]).filter((part) => part.material === tlMat)
+  return { group: root, fallback: group, halfW, halfL, wheels, taillights }
 }
 
 function buildPedestrian(shirtColor: number, pantsColor: number, skinColor: number) {
@@ -1614,12 +1623,20 @@ export function createLivingWorld(
   const rotAlong = -Math.atan2(uz, ux)
 
   // 1. Dense Calzada de los Arcos corridor + Detailed Explanada de Bernardo Quintana
-  group.add(buildArcosCorridorProps(p1, ux, uz, nx, nz, rotAlong, sampleY))
+  const corridor = buildArcosCorridorProps(p1, ux, uz, nx, nz, rotAlong, sampleY)
+  mergeStill(corridor)
+  group.add(corridor)
 
   // 2. Complete Alameda Hidalgo Perimeter + Constituyentes + Gómez Morín + Hotels + Los Concheros!
   const alamedaBuilt = buildAlamedaPerimeterAndGomezMorin(sampleY)
   const gmHandle = alamedaBuilt.gmHandle
   group.add(alamedaBuilt.group)
+
+  // Cars, people and birds that look the same are drawn together
+  const instancer = createInstancer(group)
+  const VEHICLE_REACH = 6
+  const PEDESTRIAN_REACH = 2
+  const BIRD_REACH = 1
 
   // 3. Live Querétaro Traffic with SOLID OBB COLLISIONS!
   const traffic: TrafficAgent[] = []
@@ -1649,6 +1666,8 @@ export function createLivingWorld(
       const initZ = z0 + dirZ * startDist
       built.group.position.set(initX, trench ? bqTrafficElevation(initX, initZ) + sampleY(initX, initZ) : sampleY(initX, initZ), initZ)
       group.add(built.group)
+      shareLooks(built.fallback)
+      instancer.add(built.fallback, VEHICLE_REACH)
 
       const baseSpeed = speedMin + ((i * 3.7) % (speedMax - speedMin))
       traffic.push({
@@ -1666,7 +1685,6 @@ export function createLivingWorld(
         curZ: initZ,
         wheels: built.wheels,
         wheelRadius: 0.34,
-        headlights: built.headlights,
         taillights: built.taillights,
         trench
       })
@@ -1712,6 +1730,8 @@ export function createLivingWorld(
       built.group.rotation.y = Math.atan2(-s0.dx, -s0.dz)
       built.group.position.set(s0.x, sampleY(s0.x, s0.z), s0.z)
       group.add(built.group)
+      shareLooks(built.fallback)
+      instancer.add(built.fallback, VEHICLE_REACH)
       let nextStop = pat.stopDists.findIndex((d) => d > dist0)
       if (nextStop < 0) nextStop = pat.stopDists.length
       traffic.push({
@@ -1729,7 +1749,6 @@ export function createLivingWorld(
         curZ: s0.z,
         wheels: built.wheels,
         wheelRadius: 0.46,
-        headlights: built.headlights,
         taillights: built.taillights,
         route: { pts: pat.path, cum, total, stopDists: pat.stopDists, nextStop, short: pat.short }
       })
@@ -1787,6 +1806,7 @@ export function createLivingWorld(
               pool.routeSigns.push(clone)
             })
           }
+          instancer.add(loaded.scene, VEHICLE_REACH)
         }
         attach(matching[0], first)
         for (let i = 1; i < matching.length; i++) {
@@ -1853,6 +1873,8 @@ export function createLivingWorld(
         remaining--
         const ped = buildPedestrian(shirtPalette[idx % shirtPalette.length], pantsPalette[idx % pantsPalette.length], skinPalette[idx % skinPalette.length])
         group.add(ped.group)
+        shareLooks(ped.group)
+        instancer.add(ped.group, PEDESTRIAN_REACH)
         pedestrians.push({
           mesh: ped.group, leftLeg: ped.leftLeg, rightLeg: ped.rightLeg, leftArm: ped.leftArm, rightArm: ped.rightArm,
           p0x: bx0, p0z: bz0, dx: uxSeg, dz: uzSeg, len: bLen,
@@ -1905,6 +1927,7 @@ export function createLivingWorld(
     bg.add(new THREE.Mesh(bodyGeo, birdMat))
     const lw = new THREE.Mesh(wingGeoL, birdMat); const rw = new THREE.Mesh(wingGeo, birdMat)
     bg.add(lw, rw); group.add(bg)
+    instancer.add(bg, BIRD_REACH)
     const along = 180 + (i % 6) * 195
     birds.push({
       group: bg, leftWing: lw, rightWing: rw,
@@ -1973,6 +1996,8 @@ export function createLivingWorld(
       }
     }
 
+    headlightMat.emissiveIntensity = hlVal
+    taillightMat.emissiveIntensity = tlVal
     for (let i = 0; i < traffic.length; i++) {
       const a = traffic[i]
       if (a.stopTimer > 0) a.stopTimer = Math.max(0, a.stopTimer - dt)
@@ -2015,8 +2040,7 @@ export function createLivingWorld(
       const spin = -(a.curSpeed * dt) / a.wheelRadius
       for (const w of a.wheels) w.rotation.x += spin
       if (!a.glbLoaded) {
-        a.headlights.emissiveIntensity = hlVal
-        a.taillights.emissiveIntensity = shouldYield ? 2.8 : tlVal
+        for (const light of a.taillights) light.material = shouldYield ? brakelightMat : taillightMat
       }
     }
 
@@ -2106,5 +2130,5 @@ export function createLivingWorld(
     return { x: rx, z: rz, hit }
   }
 
-  return { group, update, resolveTrafficCollision }
+  return { group, update, beforeDraw: instancer.update, resolveTrafficCollision }
 }
