@@ -21,6 +21,7 @@ import {
 } from './bqCalesaZone'
 import { createTerrainSampler, type BuildingHeightsData, type DemData } from './terrain'
 import { AnimoAudio } from './audio'
+import { closeWithBack } from './backButton'
 import { CityMinimap } from './minimap'
 import { createBQElevationTracker, bqUnderBridge, bqUnloc } from './arcosCrossing'
 import { createAddressSearchEngine, normalizeQuery, type AddressResult, type AddressResultKind } from './addressSearch'
@@ -70,11 +71,17 @@ async function init() {
     loaderEl.classList.add('hidden')
   }
 
+  const creditsBack = closeWithBack(() => setCreditsOpen(false))
+  const setCreditsOpen = (open: boolean) => {
+    if (creditsModal) creditsModal.hidden = !open
+    creditsBack(open)
+  }
+
   const handlePlayClick = () => {
     if (userClickedPlay || enteredGame) return
     userClickedPlay = true
     unlockAudioFn?.()
-    if (creditsModal) creditsModal.hidden = true
+    setCreditsOpen(false)
     if (gameReady) {
       enterGame()
     } else {
@@ -84,21 +91,17 @@ async function init() {
     }
   }
   playBtn?.addEventListener('click', handlePlayClick)
-  creditsBtn?.addEventListener('click', () => {
-    if (creditsModal) creditsModal.hidden = false
-  })
-  creditsCloseBtn?.addEventListener('click', () => {
-    if (creditsModal) creditsModal.hidden = true
-  })
+  creditsBtn?.addEventListener('click', () => setCreditsOpen(true))
+  creditsCloseBtn?.addEventListener('click', () => setCreditsOpen(false))
   creditsModal?.addEventListener('click', (e) => {
-    if (e.target === creditsModal) creditsModal.hidden = true
+    if (e.target === creditsModal) setCreditsOpen(false)
   })
 
   // Allow Enter/Space on start screen to trigger Jugar without leaking into gameplay
   const startKeyHandler = (e: KeyboardEvent) => {
     if (enteredGame) return
     if (e.code === 'Escape' && creditsModal && !creditsModal.hidden) {
-      creditsModal.hidden = true
+      setCreditsOpen(false)
       return
     }
     if (!userClickedPlay && (!creditsModal || creditsModal.hidden) && (e.code === 'Enter' || e.code === 'Space')) {
@@ -1565,6 +1568,10 @@ async function init() {
     renderRecents()
   }
 
+  const menuBack = closeWithBack(() => setHudMenuOpen(false))
+  const submenuBack = closeWithBack(() => closeSubmenu())
+  const bigMapBack = closeWithBack(() => closeBigMap())
+
   const closeSubmenu = () => {
     if (searchAbort) {
       searchAbort.abort()
@@ -1572,6 +1579,7 @@ async function init() {
     }
     spotSearchInput.blur()
     hudSubmenu.hidden = true
+    submenuBack(false)
     document.querySelectorAll<HTMLElement>('.submenu-card').forEach((c) => {
       c.hidden = true
     })
@@ -1583,6 +1591,7 @@ async function init() {
       c.hidden = c.dataset.card !== key
     })
     hudSubmenu.hidden = false
+    submenuBack(true)
     updateHudBackdrop()
     if (key === 'spots') {
       resetAddressSearch()
@@ -1594,6 +1603,7 @@ async function init() {
 
   const setHudMenuOpen = (open: boolean) => {
     hudMenu.hidden = !open
+    menuBack(open)
     menuBtn.classList.toggle('active', open)
     menuBtn.setAttribute('aria-expanded', String(open))
     if (!open) closeSubmenu()
@@ -1644,6 +1654,7 @@ async function init() {
     if (card) card.hidden = false // …so explicitly re-show the map card
     bigMapOpen = true
     hudBigmap.hidden = false
+    bigMapBack(true)
     bigMapFollowCar = false
     const c = bigMapWorldCenter()
     bigMapCenter.x = c.x
@@ -1656,6 +1667,7 @@ async function init() {
     if (!bigMapOpen) return
     bigMapOpen = false
     hudBigmap.hidden = true
+    bigMapBack(false)
     updateHudBackdrop()
   }
   minimapCanvas.addEventListener('click', (e) => {
