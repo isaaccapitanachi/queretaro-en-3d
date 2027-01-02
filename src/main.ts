@@ -21,6 +21,8 @@ import {
 } from './bqCalesaZone'
 import { createTerrainSampler, type BuildingHeightsData, type DemData } from './terrain'
 import { AnimoAudio } from './audio'
+import { closeWithBack } from './backButton'
+import { keepGraphics, resumeVisit } from './lostGraphics'
 import { CityMinimap } from './minimap'
 import { createBQElevationTracker, bqUnderBridge, bqUnloc } from './arcosCrossing'
 import { createAddressSearchEngine, normalizeQuery, type AddressResult, type AddressResultKind } from './addressSearch'
@@ -70,11 +72,17 @@ async function init() {
     loaderEl.classList.add('hidden')
   }
 
+  const creditsBack = closeWithBack(() => setCreditsOpen(false))
+  const setCreditsOpen = (open: boolean) => {
+    if (creditsModal) creditsModal.hidden = !open
+    creditsBack(open)
+  }
+
   const handlePlayClick = () => {
     if (userClickedPlay || enteredGame) return
     userClickedPlay = true
     unlockAudioFn?.()
-    if (creditsModal) creditsModal.hidden = true
+    setCreditsOpen(false)
     if (gameReady) {
       enterGame()
     } else {
@@ -84,21 +92,17 @@ async function init() {
     }
   }
   playBtn?.addEventListener('click', handlePlayClick)
-  creditsBtn?.addEventListener('click', () => {
-    if (creditsModal) creditsModal.hidden = false
-  })
-  creditsCloseBtn?.addEventListener('click', () => {
-    if (creditsModal) creditsModal.hidden = true
-  })
+  creditsBtn?.addEventListener('click', () => setCreditsOpen(true))
+  creditsCloseBtn?.addEventListener('click', () => setCreditsOpen(false))
   creditsModal?.addEventListener('click', (e) => {
-    if (e.target === creditsModal) creditsModal.hidden = true
+    if (e.target === creditsModal) setCreditsOpen(false)
   })
 
   // Allow Enter/Space on start screen to trigger Jugar without leaking into gameplay
   const startKeyHandler = (e: KeyboardEvent) => {
     if (enteredGame) return
     if (e.code === 'Escape' && creditsModal && !creditsModal.hidden) {
-      creditsModal.hidden = true
+      setCreditsOpen(false)
       return
     }
     if (!userClickedPlay && (!creditsModal || creditsModal.hidden) && (e.code === 'Enter' || e.code === 'Space')) {
@@ -107,6 +111,10 @@ async function init() {
     }
   }
   window.addEventListener('keydown', startKeyHandler)
+
+  // Set when the page had to be opened again because the graphics never came back
+  const resumed = resumeVisit()
+  if (resumed?.playing) handlePlayClick()
 
   const setLoaderProgress = (pct: number, status: string, hint?: string) => {
     const clamped = Math.max(0, Math.min(100, Math.round(pct)))
@@ -1003,7 +1011,7 @@ async function init() {
   } catch {
     startSpotIdx = 0
   }
-  const startSpot = START_SPOTS[startSpotIdx]
+  const startSpot = resumed ?? START_SPOTS[startSpotIdx]
   const vehicle = {
     x: startSpot.x,
     z: startSpot.z,
@@ -1565,6 +1573,10 @@ async function init() {
     renderRecents()
   }
 
+  const menuBack = closeWithBack(() => setHudMenuOpen(false))
+  const submenuBack = closeWithBack(() => closeSubmenu())
+  const bigMapBack = closeWithBack(() => closeBigMap())
+
   const closeSubmenu = () => {
     if (searchAbort) {
       searchAbort.abort()
@@ -1572,6 +1584,7 @@ async function init() {
     }
     spotSearchInput.blur()
     hudSubmenu.hidden = true
+    submenuBack(false)
     document.querySelectorAll<HTMLElement>('.submenu-card').forEach((c) => {
       c.hidden = true
     })
@@ -1583,6 +1596,7 @@ async function init() {
       c.hidden = c.dataset.card !== key
     })
     hudSubmenu.hidden = false
+    submenuBack(true)
     updateHudBackdrop()
     if (key === 'spots') {
       resetAddressSearch()
@@ -1594,6 +1608,7 @@ async function init() {
 
   const setHudMenuOpen = (open: boolean) => {
     hudMenu.hidden = !open
+    menuBack(open)
     menuBtn.classList.toggle('active', open)
     menuBtn.setAttribute('aria-expanded', String(open))
     if (!open) closeSubmenu()
@@ -1644,6 +1659,7 @@ async function init() {
     if (card) card.hidden = false // …so explicitly re-show the map card
     bigMapOpen = true
     hudBigmap.hidden = false
+    bigMapBack(true)
     bigMapFollowCar = false
     const c = bigMapWorldCenter()
     bigMapCenter.x = c.x
@@ -1656,6 +1672,7 @@ async function init() {
     if (!bigMapOpen) return
     bigMapOpen = false
     hudBigmap.hidden = true
+    bigMapBack(false)
     updateHudBackdrop()
   }
   minimapCanvas.addEventListener('click', (e) => {
@@ -2325,19 +2342,50 @@ hudBackdrop.addEventListener('click', () => {
     applyResolution()
   })
 
+  // When a phone takes the graphics away and gives them back, three.js uploads everything again except what was
+  // baked on the GPU: without the sky light, the streets came back dark
+  canvas.addEventListener('webglcontextrestored', () => {
+    envRT = null
+    bakeEnvironmentIBL(timeOfDay, weatherMode)
+    markShadowDirty()
+  })
+  keepGraphics(canvas, () => ({
+    playing: userClickedPlay,
+    x: vehicle.x,
+    z: vehicle.z,
+    yaw: vehicle.yaw,
+    vehicle: activeVehicleId,
+    camera: cameraMode,
+    look: chaseLookOffset,
+    orbit: { yaw: orbitYaw, pitch: orbitPitch, dist: orbitDist, target: freeCamTarget.toArray() },
+    time: timeOfDay,
+    weather: weatherMode,
+    surface: surfaceMode,
+    render: renderStyle
+  }))
+
   // Initial mood & vehicle — reference configuration: Hora dorada + Chubasco
   // (Sunshower) + HD 1× + superficie húmeda + Bloom/Halation, March '13, and a
   // rotating start spot (see START_SPOTS above).
   postFx.setEnabled(postFxToggle.checked)
-  applyWeatherMode('sunshower')
-  applyTimeOfDay('golden')
-  applySurfaceMode(surfaceMode)
+  applyWeatherMode(resumed?.weather ?? 'sunshower')
+  applyTimeOfDay(resumed?.time ?? 'golden')
+  applySurfaceMode(resumed?.surface ?? surfaceMode)
   applyHdResMode('auto')
   vehicleElev = terrain.sampleY(vehicle.x, vehicle.z) + getRoadSurfaceYOffset(vehicle.x, vehicle.z)
   vehiclePitch = computeSlopePitch(vehicle.x, vehicle.z, vehicle.yaw)
   activeVehicle.root.position.set(vehicle.x, vehicleElev, vehicle.z)
   activeVehicle.root.rotation.set(vehiclePitch, vehicle.yaw, 0)
-  setVehicle('march')
+  setVehicle(resumed?.vehicle ?? 'march')
+  if (resumed) {
+    applyRenderStyle(resumed.render)
+    setCameraMode(resumed.camera)
+    chaseLookOffset = resumed.look
+    orbitYaw = resumed.orbit.yaw
+    orbitPitch = resumed.orbit.pitch
+    orbitDist = resumed.orbit.dist
+    freeCamTarget.fromArray(resumed.orbit.target)
+  }
   locationLabel.textContent = city.getStreetAt(vehicle.x, vehicle.z)
   snapCameraToVehicle()
 
@@ -2374,9 +2422,14 @@ hudBackdrop.addEventListener('click', () => {
   const tmpCamFwd = new THREE.Vector3()
   const tmpSunUnit = new THREE.Vector3()
   const tmpSunWorld = new THREE.Vector3()
+  // Parked and with the view at rest, rain, traffic and clouds look fine at 30 fps, and a phone stays cooler
+  const RESTING_FRAME_MS = 1000 / 30 - 5 // a bit less than one frame, so the next one never misses its turn
+  let resting = false
+  let lastView: number[] = []
 
   function animate(now: number) {
     requestAnimationFrame(animate)
+    if (resting && keys.size === 0 && activePointers.size === 0 && now - prevTime < RESTING_FRAME_MS) return
     const dt = Math.min(0.05, (now - prevTime) / 1000)
     prevTime = now
     const timeSec = now * 0.001
@@ -2551,8 +2604,9 @@ hudBackdrop.addEventListener('click', () => {
     }
     ;(city as { updateLights?: (x: number, z: number) => void }).updateLights?.(camFocusX, camFocusZ)
 
-    shadowFrameCounter++
-    const periodicTrafficShadow = (!inFreeAerial || Math.abs(vehicle.speed) > 0.25) && shadowFrameCounter % 4 === 0
+    const shadowStep = resting ? 2 : 1 // same shadow updates per second at 30 and at 60 fps
+    shadowFrameCounter += shadowStep
+    const periodicTrafficShadow = (!inFreeAerial || Math.abs(vehicle.speed) > 0.25) && shadowFrameCounter % 4 < shadowStep
     if (shadowDirty || periodicTrafficShadow) {
       renderer.shadowMap.needsUpdate = true
       shadowDirty = false
@@ -2705,6 +2759,10 @@ hudBackdrop.addEventListener('click', () => {
     }
     lastFrameStats.calls = renderer.info.render.calls
     lastFrameStats.triangles = renderer.info.render.triangles
+
+    const view = camera.matrixWorld.toArray()
+    resting = vehicle.speed === 0 && view.every((v, i) => Math.abs(v - lastView[i]) < 1e-4)
+    lastView = view
   }
 
   requestAnimationFrame(animate)

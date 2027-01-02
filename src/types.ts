@@ -171,3 +171,19 @@ export interface UrbanLabPilotData {
   skipGenericManzanas?: Vec2[][]
   buildings: UrbanLabBuilding[]
 }
+
+/** What it takes to open the game again just as it was. */
+export interface Visit {
+  playing: boolean
+  x: number
+  z: number
+  yaw: number
+  vehicle: VehicleId
+  camera: CameraMode
+  look: number
+  orbit: { yaw: number; pitch: number; dist: number; target: [number, number, number] }
+  time: TimeOfDay
+  weather: WeatherMode
+  surface: SurfaceMode
+  render: 'ps1' | 'hd'
+}
